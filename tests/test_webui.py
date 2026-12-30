@@ -37,11 +37,15 @@ def site(tmp_path: Path) -> Iterator[tuple[int, Path]]:
     seed_sensor(conn, chamber)
     customer = seed_customer(conn)
     seed_product(conn, customer)
+    # INV-1 bills the finished November period, total 100.00. It must
+    # not cover the day the workday ships on: shipping into an already
+    # invoiced period is refused, because that invoice is priced and
+    # the shipping fee would never be billed.
     conn.execute(
         "INSERT INTO invoices (customer_id, number, status, period_start, period_end, "
         "subtotal_cents, tax_cents, total_cents, paid_cents, created_at) "
-        "VALUES (?, 'INV-1', 'issued', '2026-12-01', '2026-12-31', 10000, 0, 10000, 0, "
-        "'2026-12-26T00:00:00Z')",
+        "VALUES (?, 'INV-1', 'issued', '2026-11-01', '2026-11-30', 10000, 0, 10000, 0, "
+        "'2026-12-01T00:00:00Z')",
         (customer,),
     )
     conn.commit()

@@ -73,20 +73,23 @@ def seed_warehouse(conn: sqlite3.Connection) -> int:
     return lot_id
 
 
-def seed_detention_and_tempering(conn: sqlite3.Connection, lot_id: int) -> None:
-    dock.create_door(conn, code="DOCK-1", kind="both")
-    dock.create_carrier(conn, code="FASTHAUL", name="Fast Haul Ltd")
+def seed_detention_and_tempering(
+    conn: sqlite3.Connection, lot_id: int, *, day: str = "2026-11-15", door: str = "DOCK-1"
+) -> None:
+    dock.create_door(conn, code=door, kind="both")
+    if conn.execute("SELECT 1 FROM dock_carriers WHERE code = 'FASTHAUL'").fetchone() is None:
+        dock.create_carrier(conn, code="FASTHAUL", name="Fast Haul Ltd")
     appointment = dock.book_appointment(
         conn,
-        door_code="DOCK-1",
+        door_code=door,
         carrier_code="FASTHAUL",
         kind="ship",
-        window_start="2026-11-15T08:00:00Z",
-        window_end="2026-11-15T10:00:00Z",
+        window_start=f"{day}T08:00:00Z",
+        window_end=f"{day}T10:00:00Z",
         detention_rate_cents_per_minute=85,
     )
-    dock.check_in(conn, str(appointment["number"]), arrived_at="2026-11-15T08:05:00Z")
-    dock.complete(conn, str(appointment["number"]), departed_at="2026-11-15T10:35:00Z")
+    dock.check_in(conn, str(appointment["number"]), arrived_at=f"{day}T08:05:00Z")
+    dock.complete(conn, str(appointment["number"]), departed_at=f"{day}T10:35:00Z")
     assign_detention_customer(
         conn, appointment_number=str(appointment["number"]), customer_code="ACME"
     )
@@ -97,12 +100,12 @@ def seed_detention_and_tempering(conn: sqlite3.Connection, lot_id: int) -> None:
         lines=[(lot_id, 40)],
         target_core_milli=-18_000,
         planned_minutes=240,
-        scheduled_start_at="2026-11-15T06:00:00Z",
+        scheduled_start_at=f"{day}T06:00:00Z",
         rate_cents_per_unit_hour=12,
     )
-    tempering.start_job(conn, str(job["number"]), at="2026-11-15T06:00:00Z")
+    tempering.start_job(conn, str(job["number"]), at=f"{day}T06:00:00Z")
     tempering.complete_job(
-        conn, str(job["number"]), achieved_core_milli=-19_000, at="2026-11-15T09:00:00Z"
+        conn, str(job["number"]), achieved_core_milli=-19_000, at=f"{day}T09:00:00Z"
     )
 
 
@@ -114,18 +117,20 @@ def test_billed_day_detention_and_tempering_carry_forward(conn: sqlite3.Connecti
         (lot_id,),
     )
     conn.commit()
-    november = billing_invoices.generate_invoice(
-        conn, customer_code="ACME", period_start="2026-11-01", period_end="2026-11-30"
-    )
+
+    def invoice(start: str, end: str) -> dict[str, Any]:
+        return billing_invoices.generate_invoice(
+            conn, customer_code="ACME", period_start=start, period_end=end
+        )
+
+    november = invoice("2026-11-01", "2026-11-30")
     assert november["total_cents"] == 3500
     billing_invoices.issue_invoice(conn, str(november["number"]), issued_at="2026-12-01")
 
     # Late paperwork typed into the billed November period.
     seed_detention_and_tempering(conn, lot_id)
 
-    december = billing_invoices.generate_invoice(
-        conn, customer_code="ACME", period_start="2026-12-01", period_end="2026-12-31"
-    )
+    december = invoice("2026-12-01", "2026-12-31")
     assert december["total_cents"] == 7515
     amounts = {str(line["kind"]): int(line["amount_cents"]) for line in december["lines"]}
     assert amounts["detention"] == 2975
@@ -137,6 +142,64 @@ def test_billed_day_detention_and_tempering_carry_forward(conn: sqlite3.Connecti
     )
     assert january["detention_cents"] == 0
     assert january["tempering_cents"] == 0
+
+
+def test_carry_only_from_a_billed_period_not_an_unbilled_one(
+    conn: sqlite3.Connection,
+) -> None:
+    # Hand money, tax-free: each detention fee is 35 min x 85 = 2975
+    # and each tempering fee is 40 x 12 x 3 = 1440. October is never
+    # invoiced (a void October invoice does not count), so the
+    # October fees belong to October alone: November prices storage
+    # only (10 x 30 x 10 + 10 x 50 = 3500), and December prices its
+    # storage (10 x 31 x 10 = 3100) plus the late-typed November
+    # fees carried forward once (2975 + 1440), total 7515. Billing
+    # October itself afterwards prices its two fees, 4415, so every
+    # fee lands on exactly one invoice.
+    lot_id = seed_warehouse(conn)
+    conn.execute(
+        "INSERT INTO movements (kind, lot_id, qty_units, created_at) "
+        "VALUES ('receive', ?, 10, '2026-11-01T08:00:00Z')",
+        (lot_id,),
+    )
+    conn.commit()
+    seed_detention_and_tempering(conn, lot_id, day="2026-10-15")
+    customer_id = int(conn.execute("SELECT id FROM customers WHERE code = 'ACME'").fetchone()["id"])
+    conn.execute(
+        "INSERT INTO invoices (customer_id, number, status, period_start, "
+        "period_end, subtotal_cents, tax_cents, total_cents, paid_cents, "
+        "created_at) VALUES (?, 'INV-2026-9000', 'void', '2026-10-01', "
+        "'2026-10-31', 0, 0, 0, 0, '2026-11-01T00:00:00Z')",
+        (customer_id,),
+    )
+    conn.commit()
+
+    def invoice(start: str, end: str) -> dict[str, Any]:
+        return billing_invoices.generate_invoice(
+            conn, customer_code="ACME", period_start=start, period_end=end
+        )
+
+    november = invoice("2026-11-01", "2026-11-30")
+    assert november["total_cents"] == 3500
+    assert [line["kind"] for line in november["lines"]] == ["storage", "receiving"]
+
+    seed_detention_and_tempering(conn, lot_id, day="2026-11-15", door="DOCK-2")
+    december = invoice("2026-12-01", "2026-12-31")
+    assert december["total_cents"] == 7515
+    amounts = {str(line["kind"]): int(line["amount_cents"]) for line in december["lines"]}
+    assert amounts["detention"] == 2975
+    assert amounts["tempering"] == 1440
+
+    january = billing.preview_charges(
+        conn, customer_code="ACME", period_start="2027-01-01", period_end="2027-01-31"
+    )
+    assert january["detention_cents"] == 0
+    assert january["tempering_cents"] == 0
+
+    october = invoice("2026-10-01", "2026-10-31")
+    assert october["total_cents"] == 4415
+    amounts = {str(line["kind"]): int(line["amount_cents"]) for line in october["lines"]}
+    assert amounts == {"detention": 2975, "tempering": 1440}
 
 
 def seed_invoice(conn: sqlite3.Connection, number: str, *, status: str = "issued") -> None:

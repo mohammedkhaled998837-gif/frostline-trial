@@ -13,7 +13,7 @@ import sqlite3
 from datetime import date
 from typing import Any
 
-from frostline.timeutil import format_date
+from frostline.billing_period_carry import append_charge_period_clause
 
 # A job counts as billed while it holds an unreleased link to an
 # invoice that is not void. The void case is deliberately billable
@@ -65,13 +65,17 @@ def _billable_rows(
     if customer_id is not None:
         clauses.append("jobs.customer_id = ?")
         params.append(customer_id)
-    # No period-start floor: a job finished in an already-billed
-    # period (late paperwork) carries forward to the next invoice
-    # instead of being stranded unbilled; the claim link still
-    # charges it exactly once.
-    if period_end is not None:
-        clauses.append("substr(jobs.finished_at, 1, 10) <= ?")
-        params.append(format_date(period_end))
+    # Own period, or carry from an already-billed period only: a
+    # job finished in a period never invoiced waits for that
+    # period's invoice instead of leaking into a later one.
+    append_charge_period_clause(
+        clauses,
+        params,
+        "substr(jobs.finished_at, 1, 10)",
+        "jobs.customer_id",
+        period_start=period_start,
+        period_end=period_end,
+    )
     return list(
         conn.execute(
             "SELECT jobs.id, jobs.number, jobs.kind, jobs.customer_id, "  # noqa: S608
