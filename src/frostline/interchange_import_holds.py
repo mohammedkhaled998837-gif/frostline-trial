@@ -184,16 +184,41 @@ def _import_holds(
             # release claims the active hold it ends -- or the
             # other ending, which the terminal guard then refuses
             # to rewrite.
-            existing = next(
-                (stored for stored in candidates if stored["status"] == values[status_index]),
-                next(
-                    (stored for stored in candidates if stored["status"] == "active"),
-                    candidates[0] if candidates else None,
+            #
+            # An incoming active hold claims a standing active
+            # one from the same second only when it is that same
+            # placing reworded: creator and every placing field
+            # but the reason agree. A different local hold that
+            # merely shares the place and second -- another
+            # creator, or another category, severity, note, or
+            # review date beside its different reason -- is not
+            # claimed, so the one-active rule below refuses it
+            # instead of overwriting the local hold.
+            active_candidates = [stored for stored in candidates if stored["status"] == "active"]
+            if values[status_index] == "active" and active_candidates:
+                mutable = {"reason", "updated_at", "updated_by"}
+                existing = next(
+                    (
+                        stored
+                        for stored in active_candidates
+                        if all(
+                            field in mutable or stored[field] == values[index]
+                            for index, field in enumerate(fields)
+                        )
+                    ),
+                    None,
                 )
-                if values[status_index] in _TERMINAL
-                or (values[key_index], values[created_index]) not in released_keys
-                else None,
-            )
+            else:
+                existing = next(
+                    (stored for stored in candidates if stored["status"] == values[status_index]),
+                    next(
+                        (stored for stored in candidates if stored["status"] == "active"),
+                        candidates[0] if candidates else None,
+                    )
+                    if values[status_index] in _TERMINAL
+                    or (values[key_index], values[created_index]) not in released_keys
+                    else None,
+                )
         existing_id = int(existing["id"]) if existing is not None else None
         _refuse_second_active(
             imp,

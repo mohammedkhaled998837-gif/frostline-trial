@@ -139,16 +139,45 @@ def test_v44_two_active_and_duplicate_rows_refused(
     assert _rejected_fresh(snapshot, duplicate_identical)
 
     # An incoming active hold also refuses against a different
-    # active hold already standing in the target.
+    # active hold already standing in the target. Fixed stamps
+    # cover both the same second and a different second, so the
+    # result never depends on how fast the machine runs.
+    for local_created in ("2026-12-30T07:00:00Z", "2026-12-30T07:00:01Z"):
+        document = copy.deepcopy(snapshot)
+        incoming = _active(document)
+        incoming["created_at"] = "2026-12-30T07:00:00Z"
+        incoming["updated_at"] = "2026-12-30T07:00:00Z"
+        fresh = db_module.connect(":memory:")
+        try:
+            sites.create_site(fresh, code="NORTH", name="North cold store")
+            sites.create_site(fresh, code="SOUTH", name="South cold store")
+            local = sitehold.place_hold(fresh, "NORTH", "Local fence", actor="ops")
+            fresh.execute(
+                "UPDATE site_holds SET created_at = ?, updated_at = ? WHERE id = ?",
+                (local_created, local_created, local["id"]),
+            )
+            fresh.commit()
+            summary = interchange.import_snapshot(fresh, document, on_conflict="update")
+            assert summary["applied"] is False
+            assert "already has active" in " ".join(e["error"] for e in summary["errors"])
+            assert sitehold.check_site_hold(fresh, "NORTH")["hold"]["reason"] == "Local fence"
+        finally:
+            fresh.close()
+
+    # Rewording that same hold from the same source still lands:
+    # only the reason changes, every other placing field agrees.
     fresh = db_module.connect(":memory:")
     try:
-        sites.create_site(fresh, code="NORTH", name="North cold store")
-        sites.create_site(fresh, code="SOUTH", name="South cold store")
-        sitehold.place_hold(fresh, "NORTH", "Local fence", actor="ops")
-        summary = interchange.import_snapshot(fresh, snapshot, on_conflict="update")
-        assert summary["applied"] is False
-        assert "already has active" in " ".join(e["error"] for e in summary["errors"])
-        assert sitehold.check_site_hold(fresh, "NORTH")["hold"]["reason"] == "Local fence"
+        summary = interchange.import_snapshot(fresh, snapshot, actor="sam")
+        assert summary["applied"] is True, summary["errors"]
+        reworded = copy.deepcopy(snapshot)
+        _active(reworded)["reason"] = "Roof leak, chamber row cordoned"
+        summary = interchange.import_snapshot(fresh, reworded, on_conflict="update")
+        assert summary["applied"] is True, summary["errors"]
+        assert (
+            sitehold.check_site_hold(fresh, "NORTH")["hold"]["reason"]
+            == "Roof leak, chamber row cordoned"
+        )
     finally:
         fresh.close()
 
