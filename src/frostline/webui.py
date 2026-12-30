@@ -159,43 +159,52 @@ def _receive(conn: sqlite3.Connection, form: dict[str, str], actor: str) -> str:
             "units beyond expected' if the extra goods are really "
             "being accepted, then submit again"
         )
-    receipt = receiving.create_receipt(
-        conn,
-        reference=reference,
-        customer_code=form.get("customer_code", ""),
-        dock_door=form.get("dock_door", ""),
-        lines=(
-            receiving.ReceiptLineInput(
-                sku=form.get("sku", ""),
-                lot_code=form.get("lot_code", ""),
-                expected_qty=expected,
-                expiry_date=form.get("expiry_date", ""),
+    # One press, one transaction: booking, arrival, start, the
+    # receive itself, and completion all land or none of them do.
+    # A refusal at any step (unknown putaway place, a known lot
+    # with a different expiry, damaged units that cannot count)
+    # rolls the booking back too, so the delivery reference is
+    # not spent and the corrected form enters under it first try.
+    # Each service joins this outer transaction instead of
+    # committing its own step (see db.transaction).
+    with db.transaction(conn):
+        receipt = receiving.create_receipt(
+            conn,
+            reference=reference,
+            customer_code=form.get("customer_code", ""),
+            dock_door=form.get("dock_door", ""),
+            lines=(
+                receiving.ReceiptLineInput(
+                    sku=form.get("sku", ""),
+                    lot_code=form.get("lot_code", ""),
+                    expected_qty=expected,
+                    expiry_date=form.get("expiry_date", ""),
+                ),
             ),
-        ),
-        actor=actor,
-    )
-    line_id = int(receipt["lines"][0]["id"])
-    receiving.arrive_receipt(conn, reference=reference, actor=actor)
-    receiving.start_receiving(conn, reference=reference, actor=actor)
-    receiving.receive_line(
-        conn,
-        reference=reference,
-        line_id=line_id,
-        qty=qty,
-        damaged_qty=damaged,
-        location_code=form.get("location_code", "") or None,
-        damage_reason=form.get("damage_reason", ""),
-        allow_over=allow_over,
-        actor=actor,
-    )
-    short = qty + damaged < expected
-    receiving.complete_receipt(
-        conn,
-        reference=reference,
-        short_close=short,
-        note="short delivery recorded on the web screen" if short else "",
-        actor=actor,
-    )
+            actor=actor,
+        )
+        line_id = int(receipt["lines"][0]["id"])
+        receiving.arrive_receipt(conn, reference=reference, actor=actor)
+        receiving.start_receiving(conn, reference=reference, actor=actor)
+        receiving.receive_line(
+            conn,
+            reference=reference,
+            line_id=line_id,
+            qty=qty,
+            damaged_qty=damaged,
+            location_code=form.get("location_code", "") or None,
+            damage_reason=form.get("damage_reason", ""),
+            allow_over=allow_over,
+            actor=actor,
+        )
+        short = qty + damaged < expected
+        receiving.complete_receipt(
+            conn,
+            reference=reference,
+            short_close=short,
+            note="short delivery recorded on the web screen" if short else "",
+            actor=actor,
+        )
     note = f" ({damaged} damaged units quarantined separately)" if damaged else ""
     message = f"Delivery {reference} received: {qty} good units put away{note}."
     if not form.get("expiry_date", "").strip():
@@ -279,8 +288,16 @@ def _order_action(conn: sqlite3.Connection, form: dict[str, str], actor: str) ->
             raise ValidationError(
                 f"order {reference} has nothing reserved to pick; confirm it first"
             )
-        for entry in picks:
-            pick_allocation(conn, reference, allocation_id=int(entry["allocation_id"]), actor=actor)
+        # One press, one transaction: picking every reserved
+        # allocation lands whole or not at all, so a refusal on
+        # a later allocation (its lot quarantined after
+        # confirmation) does not leave earlier picks picked
+        # under a message saying nothing changed.
+        with db.transaction(conn):
+            for entry in picks:
+                pick_allocation(
+                    conn, reference, allocation_id=int(entry["allocation_id"]), actor=actor
+                )
         return f"Order {reference} picked from the reserved lots below."
     if action == "pack":
         pack_order(conn, reference, actor=actor)

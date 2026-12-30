@@ -13,10 +13,10 @@ import sqlite3
 from typing import Any
 
 from frostline import audit, billing, billing_invoices, db
+from frostline.billing_rates import require_period_ended
 from frostline.errors import ConflictError, FrostlineError, StateError
 from frostline.money import format_money
 from frostline.timeutil import format_date
-from frostline.validation import require_period
 
 _audit = audit.entity_recorder("billing_run", "billing")
 
@@ -55,7 +55,9 @@ def billing_run(
     ``skipped_inactive`` for suspended/closed customers, or
     ``error`` with the message (a missing rate card, say). With
     ``issue=True`` generated drafts are issued immediately; the due
-    date follows each customer's billing terms as usual.
+    date follows each customer's billing terms as usual. A period
+    that is not finished yet refuses the whole run, dry runs
+    included: an invoice is only for a finished period.
     """
     # Imported here, not at module level: billing_extras_runs
     # re-exports billing_run, so a top-level import would cycle.
@@ -64,7 +66,7 @@ def billing_run(
         preview_charges_prorated,
     )
 
-    start, end = require_period(period_start, period_end)
+    start, end = require_period_ended(period_start, period_end, max_days=None)
     customers = conn.execute("SELECT code, status FROM customers ORDER BY code").fetchall()
     outcomes: list[dict[str, Any]] = []
     for customer in customers:

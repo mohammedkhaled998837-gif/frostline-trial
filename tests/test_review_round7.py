@@ -137,7 +137,7 @@ def test_labour_arithmetic_inputs_are_bounded(conn: sqlite3.Connection) -> None:
         labour_tasks.complete_task(conn, task["id"], completed_at="2026-12-28T07:00:01Z")
 
 
-def test_labour_reports_accept_noncanonical_dates(conn: sqlite3.Connection) -> None:
+def test_labour_reports_reject_noncanonical_dates(conn: sqlite3.Connection) -> None:
     make_worker(conn)
     labour.create_shift(
         conn,
@@ -147,9 +147,12 @@ def test_labour_reports_accept_noncanonical_dates(conn: sqlite3.Connection) -> N
         standard_minutes=480,
         overtime_multiplier_bps=15000,
     )
-    # parse_date accepts the compact ISO form; the report bounds must
-    # be built from the parsed date, not the raw string.
-    report = labour_reports.labour_cost(conn, since="20261220", until="20261220")
+    # Only YYYY-MM-DD is a date, on every Python version: the compact
+    # form date.fromisoformat learned in 3.11 is rejected here too,
+    # so report bounds never depend on the interpreter.
+    with pytest.raises(ValidationError):
+        labour_reports.labour_cost(conn, since="20261220", until="20261220")
+    report = labour_reports.labour_cost(conn, since=DAY, until=DAY)
     assert report["shifts"] == 1
     assert report["pay_cents"] > 0
 

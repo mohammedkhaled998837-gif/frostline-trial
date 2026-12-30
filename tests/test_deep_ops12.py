@@ -20,6 +20,7 @@ from frostline import report_subscriptions as subs
 from frostline.errors import StateError, ValidationError
 from frostline.report_subscriptions_schedule import clean_send_time
 from frostline.report_subscriptions_schema import apply_report_subscriptions_schema
+from frostline.timeutil import parse_ts
 
 UTC = timezone.utc
 
@@ -449,7 +450,7 @@ def test_seeded_daily_late_marks_tile(sconn: sqlite3.Connection) -> None:
         if previous_end is not None:
             assert start == previous_end + timedelta(days=1)
         previous_end = end
-        due = datetime.fromisoformat(str(run["next_due_at"]))
+        due = parse_ts(str(run["next_due_at"]))
         assert due > ran
         assert (due.hour, due.minute) == (6, 0)
     assert len(subs.list_runs(sconn, subscription_id=sub_id, limit=100)) == 40

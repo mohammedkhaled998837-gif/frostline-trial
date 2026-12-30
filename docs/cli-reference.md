@@ -1417,6 +1417,21 @@ The run never aborts on the first problem: each customer reports
 `generated`, `would_generate`, `skipped_no_activity`,
 `skipped_overlap`, `skipped_inactive`, or `error`.
 
+An invoice is only for a finished period, whose last day is before
+today: `invoice generate`, `billing prorate-generate`, and
+`billing run` (including `--dry-run`) refuse a period ending today
+or later, naming the last day that can be billed (yesterday), and
+`--force` does not override this. Issuing an old draft created
+before its period had finished is also refused, saying to cancel
+(void) it and recreate it for the finished period. Previewing an
+open period stays available as an estimate stored until today only:
+the preview reports `estimate`, `estimate_through`,
+`requested_period_end`, and `last_billable_day`, and its
+`period_end` is the priced end. The billing screen shows the same
+"until today" estimate wording and offers no draft button until the
+period has finished. Billing days are counted in UTC and end at
+midnight UTC.
+
 ### `contracts` — customer contracts and volume rate tiers
 
 | Command | Purpose | Key options | Example |

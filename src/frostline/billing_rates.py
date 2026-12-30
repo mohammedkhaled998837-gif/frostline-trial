@@ -15,7 +15,7 @@ is integer cents and tax rates are basis points.
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from frostline import audit, db
@@ -50,6 +50,98 @@ def get_customer(conn: sqlite3.Connection, customer_code: str) -> dict[str, Any]
 
 def _parse_period(period_start: str, period_end: str) -> tuple[date, date]:
     return require_period(period_start, period_end, max_days=MAX_PERIOD_DAYS)
+
+
+def require_period_ended(
+    period_start: str, period_end: str, *, max_days: int | None = MAX_PERIOD_DAYS
+) -> tuple[date, date]:
+    """Parse a billing period that has finished.
+
+    An invoice is only for a finished period: the last day must be
+    before today. Generating (plain, prorated, or through the
+    billing run) for a period ending today or later would charge
+    for a day that is not over yet, or days that have not come, so
+    it is refused naming the last day that can be billed, yesterday.
+    "Today" is the UTC date (``today_utc``), never the device clock:
+    billing counts movements and shipping by the UTC date in their
+    timestamps, and a billing day ends at midnight UTC. A site time
+    zone is a display name only; billing by it is post-delivery.
+    """
+    start, end = require_period(period_start, period_end, max_days=max_days)
+    today = today_utc()
+    last_allowed = today - timedelta(days=1)
+    if end >= today:
+        raise ValidationError(
+            f"cannot bill a period ending {end} because that period is not "
+            f"finished yet; an invoice is only for a finished period, and the "
+            f"last day that can be billed is {last_allowed} (the day before "
+            f"today, {today}). Bill a period ending on or before "
+            f"{last_allowed}, or preview this period as an estimate until "
+            "today only"
+        )
+    return start, end
+
+
+def preview_period(
+    period_start: str, period_end: str, *, max_days: int | None = MAX_PERIOD_DAYS
+) -> tuple[date, date, dict[str, Any]]:
+    """Parse a preview period, capping pricing at today.
+
+    A preview accepts an open period (ending today or later), but it
+    only prices stored days until today and says so: the returned
+    end is the priced end, and the fields name the estimate and the
+    requested end. A period that has not started yet has nothing to
+    estimate.
+    """
+    start, end = require_period(period_start, period_end, max_days=max_days)
+    today = today_utc()
+    last_allowed = today - timedelta(days=1)
+    if start > today:
+        raise ValidationError(
+            f"cannot preview a period starting {start} because those days have "
+            f"not happened yet; the last day that can be billed is "
+            f"{last_allowed} (the day before today, {today}). Preview a "
+            f"period that starts on or before {today}; it is priced as an "
+            "estimate until today only"
+        )
+    priced_end = min(end, today)
+    return (
+        start,
+        priced_end,
+        {
+            "estimate": end >= today,
+            "estimate_through": format_date(priced_end),
+            "requested_period_end": format_date(end),
+            "last_billable_day": format_date(last_allowed),
+        },
+    )
+
+
+def require_draft_issuable(*, number: str, period_end: str, created_at: str) -> None:
+    """Refuse issuing a draft made before its period had finished.
+
+    Such a draft (made before this guard existed) priced days that
+    had not happened when it was created, so its amounts are
+    projections. It must be cancelled and recreated for the finished
+    period, even once the period is over. A draft with no billing
+    period is not judged here.
+    """
+    if not period_end.strip():
+        return
+    end = parse_date(period_end, field="period end")
+    today = today_utc()
+    last_allowed = today - timedelta(days=1)
+    created_day = parse_date(created_at[:10], field="invoice created at")
+    if end >= today or created_day <= end:
+        raise ValidationError(
+            f"invoice {number} cannot be issued: it covers a period ending "
+            f"{end} and was created {created_day}, before that period had "
+            f"finished, so its amounts are projections; an invoice is only "
+            f"for a finished period, and the last day that can be billed is "
+            f"{last_allowed} (the day before today, {today}). Cancel (void) "
+            f"this draft and recreate it for a finished period ending on or "
+            f"before {last_allowed}"
+        )
 
 
 def _rate_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:

@@ -653,6 +653,7 @@ def invoice_page(*, invoice: Record) -> str:
         f"tax {money(invoice.get('tax_cents'))}, "
         f"<strong>total {money(invoice.get('total_cents'))}</strong>, "
         f"paid {money(invoice.get('paid_cents'))}</p>"
+        "<p>Billing days are counted in UTC and end at midnight UTC.</p>"
         + table(["Kind", "Description", "Units", "Unit price", "Amount"], line_rows)
         + _issue_form(invoice)
         + _void_form(invoice)

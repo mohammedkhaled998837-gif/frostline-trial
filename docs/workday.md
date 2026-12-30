@@ -420,7 +420,7 @@ Coverage is reported honestly next to compliance: 100% in band on
 statement or portal bundle carries the same figures, so what you
 show the customer is what the system actually recorded.
 
-## 5. Invoice the period
+## 5. Preview the period; invoice tomorrow
 
 Prices are your site's own price list — storage per unit-day plus
 receiving, picking, and shipping handling, and the tax percent.
@@ -435,39 +435,47 @@ list**.
 
 Preview first, also on **Billing**: under **Bill a customer for a
 period**, pick the customer and the period dates — for this day
-`2026-12-01` to `2026-12-31`, the contract month; the dates start
+`2026-12-01` to `2026-12-29`, through today; the dates start
 blank and are never guessed, and the storage charge depends on
 them — and press **Preview charges**. Preview writes nothing and
-shows exactly what the invoice will say — each line with units,
-unit price, and
-amount, plus subtotal, tax at its rate, and total — reconstructed
-day by day from the movement ledger.
+is written as an estimate until today only, because an invoice is
+only for a finished period and today is not finished yet: each
+line with units, unit price, and amount, plus subtotal, tax at its
+rate, and total, reconstructed day by day from the movement
+ledger. Billing days are counted in UTC and end at midnight UTC.
 
-For this day the preview shows 480 unit-days of storage, 260 cases
-received, 100 picked, 1 order shipped: subtotal USD 213.00, tax
-USD 21.30, total **USD 234.30**. If a number looks wrong, the
-movements behind it are one click away — the invoice is arithmetic
-over the ledger, not a typed-in total. When the preview matches
-the contract, press **Create draft invoice** on the preview. That
-lands you on the draft invoice itself: check its lines, then press
-**Issue invoice** on that page (the same button also sits next to
-the draft under **Draft invoices** on the **Billing** page);
-issuing the same invoice twice is refused in plain words.
+For this day the preview shows 160 unit-days of storage (the 160
+cases left after picking, stored for today), 260 cases received,
+100 picked, 1 order shipped: subtotal USD 181.00, tax USD 18.10,
+total **USD 199.10**. If a number looks wrong, the movements
+behind it are one click away — the invoice is arithmetic over the
+ledger, not a typed-in total. There is no draft button today: the
+invoice is made next morning, when the period has finished. A
+customer leaving for good today gets their final invoice tomorrow,
+once today has finished.
+
+Next morning, preview the same period on **Billing** and press
+**Create draft invoice** on the preview. That lands you on the
+draft invoice itself: check its lines, then press **Issue
+invoice** on that page (the same button also sits next to the
+draft under **Draft invoices** on the **Billing** page); issuing
+the same invoice twice is refused in plain words.
 
 The command equivalents (tax there is in basis points, 1000 =
-10%):
+10%); the generate, issue, and statement commands are next
+morning's, once the period has finished:
 
 ```bash
 frostline rate add --name "Harbour 2026" --customer HARBOUR --from 2026-12-01 --storage 0.10 --receiving 0.50 --picking 0.30 --shipping 5.00 --tax-bps 1000
-frostline invoice preview HARBOUR --start 2026-12-01 --end 2026-12-31
-frostline invoice generate HARBOUR --start 2026-12-01 --end 2026-12-31
+frostline invoice preview HARBOUR --start 2026-12-01 --end 2026-12-29
+frostline invoice generate HARBOUR --start 2026-12-01 --end 2026-12-29
 frostline invoice issue INV-2026-0001
-frostline statement show HARBOUR --start 2026-12-01 --end 2026-12-31
+frostline statement show HARBOUR --start 2026-12-01 --end 2026-12-29
 ```
 
 Issuing lands you back on the invoice itself, which now names the
 payment due date — Harbour's 30 days, so an invoice issued on
-2026-12-29 is due 2027-01-28 — ready to tell the customer. The
+2026-12-30 is due 2027-01-29 — ready to tell the customer. The
 issued invoice also appears on the screen's **Invoices** page;
 click its number to see the lines, subtotal, tax, total, due date,
 and what has been paid.
@@ -482,7 +490,9 @@ and what has been paid.
    is shipped; ORD-4002 ends the day still draft, so check it is
    showing there as a draft before you back up.
 4. Temperature evidence checked; coverage gaps noted, not hidden.
-5. Invoice preview matches the contract before anything is issued.
+5. Invoice preview (estimate until today) matches the contract;
+   the invoice itself is made next morning, once the period has
+   finished.
 6. Back up from the screen: open **Payments**, and under **Backup**
    press **Create backup** (the folder box shows where the verified
    copy goes; **Trial restore** next to a listed backup proves it

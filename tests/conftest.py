@@ -13,10 +13,29 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
+from datetime import date
 
 import pytest
 
+from frostline import billing_invoice_store, billing_rates
 from frostline import db as db_module
+
+
+@pytest.fixture(autouse=True)
+def billing_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the billing clock after the suite's fictional periods.
+
+    An invoice is only for a finished period (last day before
+    today), and issuing refuses a draft created before its period
+    had finished. The seeded billing periods run through December
+    2026 (with a few January 2027 previews), so the billing "today"
+    and the draft-creation stamp are fixed at 2027-02-01 to keep
+    those exact amounts independent of the real date the suite runs
+    on. Tests for the finished-period guard itself override this
+    with their own fixed clock.
+    """
+    monkeypatch.setattr(billing_rates, "today_utc", lambda: date(2027, 2, 1))
+    monkeypatch.setattr(billing_invoice_store, "now_ts", lambda: "2027-02-01T00:00:00Z")
 
 
 @pytest.fixture(scope="session")

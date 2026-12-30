@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "frostline"
-version = "0.78.0"
+version = "0.78.1"
 description = "Cold-storage warehouse operations: chambers, temperature monitoring, FEFO inventory, receiving, orders, and billing."
 readme = "README.md"
 requires-python = ">=3.10"

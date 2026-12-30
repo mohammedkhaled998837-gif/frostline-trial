@@ -19,6 +19,7 @@ from frostline.billing_invoice_store import (
     persist_draft_invoice,
     require_billable_no_overlap,
 )
+from frostline.billing_rates import require_period_ended
 
 
 def generate_invoice_prorated(
@@ -33,8 +34,10 @@ def generate_invoice_prorated(
     """Build a draft invoice priced across mid-period card changes.
 
     Same guards as ``billing_invoices.generate_invoice``: no overlap
-    with a live invoice and no empty period, unless ``force``.
+    with a live invoice and no empty period, unless ``force``; and
+    only a finished period, ``force`` included.
     """
+    require_period_ended(period_start, period_end, max_days=None)
     # Pricing, overlap guard, and persistence in one transaction, as
     # in the plain generator: otherwise concurrent runs double-bill.
     with db.transaction(conn):

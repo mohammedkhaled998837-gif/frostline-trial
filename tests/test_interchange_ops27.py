@@ -12,6 +12,7 @@ from frostline import backup as backup_module
 from frostline import catalog, credithold, interchange, observability, transfer
 from frostline import db as db_module
 from frostline.errors import ValidationError
+from frostline.timeutil import parse_ts
 
 UTC = timezone.utc
 
@@ -78,7 +79,7 @@ def test_snapshot_v32_round_trip_ops27(conn: sqlite3.Connection) -> None:
         released = copy.deepcopy(snapshot)
         for row in released["customer_credit_holds"]:
             if row["reason"] == "Invoices 60 days overdue":
-                created = datetime.fromisoformat(row["created_at"])
+                created = parse_ts(row["created_at"])
                 released_stamp = (created + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
                 row["status"] = "released"
                 row["updated_at"] = released_stamp

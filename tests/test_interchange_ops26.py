@@ -12,6 +12,7 @@ from frostline import backup as backup_module
 from frostline import db as db_module
 from frostline import dock, doormaint, interchange, observability, sites, transfer
 from frostline.errors import ValidationError
+from frostline.timeutil import parse_ts
 
 UTC = timezone.utc
 
@@ -66,7 +67,7 @@ def _closed_leveller_document(snapshot: dict) -> dict:
     closed = copy.deepcopy(snapshot)
     for row in closed["dock_door_maintenance_windows"]:
         if row["work"] == "Leveller overhaul":
-            created = datetime.fromisoformat(row["created_at"])
+            created = parse_ts(row["created_at"])
             closed_stamp = (created + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
             row["status"] = "completed"
             row["updated_at"] = closed_stamp

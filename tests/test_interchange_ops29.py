@@ -12,6 +12,7 @@ from frostline import backup as backup_module
 from frostline import db as db_module
 from frostline import interchange, observability, purchasing, supplierhold, transfer
 from frostline.errors import ValidationError
+from frostline.timeutil import parse_ts
 
 UTC = timezone.utc
 
@@ -85,7 +86,7 @@ def test_snapshot_v34_round_trip_ops29(conn: sqlite3.Connection) -> None:
         released = copy.deepcopy(snapshot)
         for row in released["supplier_quality_holds"]:
             if row["reason"] == "Contamination in delivered gloves":
-                created = datetime.fromisoformat(row["created_at"])
+                created = parse_ts(row["created_at"])
                 released_stamp = (created + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
                 row["status"] = "released"
                 row["updated_at"] = released_stamp

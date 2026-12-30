@@ -3,6 +3,13 @@
 All notable changes to Frostline are documented here. The format
 follows Keep a Changelog, and versions follow Semantic Versioning.
 
+## [0.78.1] - 2026-12-30
+
+### Fixed
+
+- One Receive or Pick press is all or nothing, and billing runs bill only finished periods while previews stop at today.
+- Stored timestamps parse on Python 3.10, and dates in any shape except YYYY-MM-DD are rejected.
+
 ## [0.78.0] - 2026-12-30
 
 ### Changed

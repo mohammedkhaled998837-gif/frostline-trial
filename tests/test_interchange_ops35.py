@@ -12,6 +12,7 @@ from frostline import assethold, assets, interchange, observability, transfer
 from frostline import backup as backup_module
 from frostline import db as db_module
 from frostline.errors import ValidationError
+from frostline.timeutil import parse_ts
 
 UTC = timezone.utc
 
@@ -98,7 +99,7 @@ def test_snapshot_v40_round_trip_ops35(conn: sqlite3.Connection) -> None:
         released = copy.deepcopy(snapshot)
         for row in released["asset_holds"]:
             if row["reason"] == "Mast chain cracked at the anchor":
-                created = datetime.fromisoformat(row["created_at"])
+                created = parse_ts(row["created_at"])
                 released_stamp = (created + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
                 row["status"] = "released"
                 row["updated_at"] = released_stamp

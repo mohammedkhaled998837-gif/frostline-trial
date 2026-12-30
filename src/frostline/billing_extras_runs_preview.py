@@ -21,9 +21,9 @@ from typing import Any
 from frostline import billing, contracts, currency, tax_billing
 from frostline.billing_fixed_charges import fixed_charges
 from frostline.billing_proration import _minimum_top_up, _segments, _shortfall_fixed
+from frostline.billing_rates import preview_period
 from frostline.money import format_money
 from frostline.timeutil import format_date
-from frostline.validation import require_period
 
 
 def preview_charges_prorated(
@@ -37,9 +37,11 @@ def preview_charges_prorated(
 
     With no mid-period change this returns the same totals as
     ``billing.preview_charges``; the extra ``segments`` breakdown
-    shows exactly which card priced which days either way.
+    shows exactly which card priced which days either way. An open
+    period previews as an estimate stored until today only, exactly
+    like the plain preview.
     """
-    start, end = require_period(period_start, period_end)
+    start, end, estimate = preview_period(period_start, period_end, max_days=None)
     segments = _segments(conn, customer_code=customer_code, start=start, end=end)
     # Contract tiers price whole-period volume (see contracts);
     # segmenting for card changes must not drop the tier.
@@ -181,6 +183,7 @@ def preview_charges_prorated(
         "customer_code": billing.get_customer(conn, customer_code)["code"],
         "period_start": format_date(start),
         "period_end": format_date(end),
+        **estimate,
         "prorated": len(segment_rows) > 1,
         "segments": segment_rows,
         "contract_number": (contract_pricing["contract_number"] if contract_pricing else None),

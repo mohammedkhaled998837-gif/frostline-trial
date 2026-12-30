@@ -13,6 +13,7 @@ from frostline import backup as backup_module
 from frostline import chambers, interchange, observability, sensorhold, transfer
 from frostline import db as db_module
 from frostline.errors import ValidationError
+from frostline.timeutil import parse_ts
 
 UTC = timezone.utc
 
@@ -87,7 +88,7 @@ def test_snapshot_v37_round_trip_ops32(conn: sqlite3.Connection) -> None:
         released = copy.deepcopy(snapshot)
         for row in released["sensor_holds"]:
             if row["reason"] == "Drifting 2 degrees high":
-                created = datetime.fromisoformat(row["created_at"])
+                created = parse_ts(row["created_at"])
                 released_stamp = (created + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
                 row["status"] = "released"
                 row["updated_at"] = released_stamp

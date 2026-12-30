@@ -24,9 +24,9 @@ from typing import Any
 from frostline import contracts, currency
 from frostline.billing import handling_quantities, storage_accrual
 from frostline.billing_rates import (
-    _parse_period,
     get_customer,
     get_rate_card,
+    preview_period,
     resolve_rate_card,
 )
 from frostline.errors import StateError, ValidationError
@@ -56,7 +56,11 @@ def preview_charges(
     ``rate_card_id`` to price with a specific card instead. The
     minimum charge tops the subtotal up only when there was billable
     activity; an idle period prices at zero rather than inventing a
-    fee for storing nothing.
+    fee for storing nothing. An open period previews as an estimate
+    stored until today only (``estimate``, ``estimate_through``,
+    ``requested_period_end``, and ``last_billable_day`` say so, and
+    ``period_end`` is the priced end); generating it is refused
+    until the period has finished.
 
     When an active customer contract covers the whole period and the
     stored unit-days reach a volume tier, the tier's rates override
@@ -65,7 +69,7 @@ def preview_charges(
     ``rate_card_id`` explicitly is an operator override and skips
     contract pricing entirely.
     """
-    start, end = _parse_period(period_start, period_end)
+    start, end, estimate = preview_period(period_start, period_end)
     if rate_card_id is not None:
         card = get_rate_card(conn, rate_card_id)
         if not card["active"]:
@@ -90,10 +94,16 @@ def preview_charges(
     else:
         card = resolve_rate_card(conn, customer_code=customer_code, on_date=format_date(start))
     accrual = storage_accrual(
-        conn, customer_code=customer_code, period_start=period_start, period_end=period_end
+        conn,
+        customer_code=customer_code,
+        period_start=format_date(start),
+        period_end=format_date(end),
     )
     handling = handling_quantities(
-        conn, customer_code=customer_code, period_start=period_start, period_end=period_end
+        conn,
+        customer_code=customer_code,
+        period_start=format_date(start),
+        period_end=format_date(end),
     )
     # An active contract covering the whole period reprices the card
     # field by field when the stored volume reaches a tier; below the
@@ -137,6 +147,7 @@ def preview_charges(
         "customer_code": accrual["customer_code"],
         "period_start": format_date(start),
         "period_end": format_date(end),
+        **estimate,
         "rate_card_id": card["id"],
         "rate_card_name": card["name"],
         "contract_number": (contract_pricing["contract_number"] if contract_pricing else None),

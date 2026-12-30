@@ -14,6 +14,7 @@ import pytest
 from frostline import sitehours, sites
 from frostline.errors import DatabaseError, ValidationError
 from frostline.sitehours_schema import apply_sitehours_schema
+from frostline.timeutil import parse_ts
 
 UTC = timezone.utc
 
@@ -432,7 +433,7 @@ def test_seeded_patterns_reconcile_with_model(sconn: sqlite3.Connection) -> None
             change = result["next_change_utc"]
             if change is None:
                 continue
-            flip = datetime.fromisoformat(change)
+            flip = parse_ts(change)
             assert flip > moment
             assert _model_open(windows, flip.astimezone(zone)) is not expected
             minute_before = flip - timedelta(minutes=1)

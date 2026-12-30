@@ -245,6 +245,28 @@ def _preview_section(preview: Record, form: Form) -> str:
         f"<input type='hidden' name='{name}' value='{_esc(form.get(name, ''))}'>"
         for name in ("customer_code", "period_start", "period_end", "rate_card_id")
     )
+    if preview.get("estimate"):
+        # The period is still open: the preview is an estimate
+        # stored until today only, and no draft can be created
+        # until the period has finished.
+        closing = (
+            "<p><strong>Estimate until today "
+            f"({_esc(preview.get('estimate_through', ''))}) only.</strong> "
+            f"You asked for a period ending "
+            f"{_esc(preview.get('requested_period_end', ''))}, which is not "
+            "finished yet, so nothing after today is charged here and "
+            "nothing is saved. The invoice is made the morning after the "
+            "period ends, or bill a finished period ending on or before "
+            f"{_esc(preview.get('last_billable_day', ''))}, the last day "
+            "that can be billed.</p>"
+        )
+    else:
+        closing = (
+            "<p>Nothing is saved yet. If these charges are right, create the "
+            "draft invoice; you can still check it before issuing.</p>"
+            f"<form method='post' action='/billing/generate'>{webui_pages.token_field()}{hidden}"
+            "<button>Create draft invoice</button></form>"
+        )
     return (
         f"<h2>Preview for {_esc(preview.get('customer_code', ''))}, "
         f"{_esc(preview.get('period_start', ''))} to {_esc(preview.get('period_end', ''))}</h2>"
@@ -256,11 +278,9 @@ def _preview_section(preview: Record, form: Form) -> str:
         f"Subtotal {webui_pages.money(preview.get('subtotal_cents'))}, "
         f"tax ({_esc(tax_note)}) {webui_pages.money(preview.get('tax_cents'))}, "
         f"<strong>total {webui_pages.money(preview.get('total_cents'))}</strong>.</p>"
+        "<p>Billing days are counted in UTC and end at midnight UTC.</p>"
         + webui_pages.table(["Kind", "Description", "Units", "Unit price", "Amount"], line_rows)
-        + "<p>Nothing is saved yet. If these charges are right, create the "
-        "draft invoice; you can still check it before issuing.</p>"
-        + f"<form method='post' action='/billing/generate'>{webui_pages.token_field()}{hidden}"
-        + "<button>Create draft invoice</button></form>"
+        + closing
     )
 
 

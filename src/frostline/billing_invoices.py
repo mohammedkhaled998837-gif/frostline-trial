@@ -29,6 +29,7 @@ from frostline.billing_invoice_store import (
     persist_draft_invoice,
     require_billable_no_overlap,
 )
+from frostline.billing_rates import require_period_ended
 from frostline.errors import NotFoundError
 from frostline.money import format_money
 from frostline.render import row_to_dict
@@ -149,8 +150,12 @@ def generate_invoice(
     Refuses to overlap a non-void invoice for the same customer
     (``force`` overrides, for deliberate re-billing after a voided or
     corrected run) and refuses an empty period with nothing billable,
-    which is almost always a wrong date or wrong customer.
+    which is almost always a wrong date or wrong customer. A period
+    that is not finished yet (ending today or later) is refused
+    outright, ``force`` included: an invoice is only for a finished
+    period.
     """
+    require_period_ended(period_start, period_end)
     # Pricing, the overlap guard, and persistence share one
     # transaction: checking overlap first and inserting later would
     # let two concurrent generators both pass and double-bill.

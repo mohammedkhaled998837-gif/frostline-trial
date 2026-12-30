@@ -71,24 +71,54 @@ def insert_stamped(
     )
 
 
+def _calendar_date(cleaned: str) -> date:
+    """Parse a ``YYYY-MM-DD`` calendar date, and no other shape.
+
+    ``date.fromisoformat`` grew extra shapes in Python 3.11 (the
+    compact ``YYYYMMDD`` form, week dates), so the shape is checked
+    here first: the same operator input is accepted or rejected the
+    same way on every supported Python, and only the dashed form
+    the program itself writes is a date.
+    """
+    digits = cleaned[:4] + cleaned[5:7] + cleaned[8:]
+    if len(cleaned) != 10 or cleaned[4] != "-" or cleaned[7] != "-" or not digits.isdigit():
+        raise ValueError(f"not a YYYY-MM-DD date: {cleaned!r}")
+    return date.fromisoformat(cleaned)
+
+
 def parse_ts(text: str, *, field: str = "timestamp") -> datetime:
     """Parse a stored or operator-supplied timestamp into aware UTC.
 
     Accepts the stored ``...Z`` form, offsets such as ``+02:00``, and a
-    bare date (taken as midnight UTC). Naive datetimes are rejected:
-    silently assuming a zone is how excursion logs go wrong.
+    bare ``YYYY-MM-DD`` date (taken as midnight UTC); no other date
+    shape is accepted, on any Python version. Naive datetimes are
+    rejected: silently assuming a zone is how excursion logs go
+    wrong.
     """
     cleaned = text.strip()
     if not cleaned:
         raise ValidationError(f"{field} must not be empty")
     if "T" not in cleaned and " " not in cleaned:
         try:
-            only_date = date.fromisoformat(cleaned)
+            only_date = _calendar_date(cleaned)
         except ValueError:
             raise ValidationError(
                 f"{field} must be an ISO 8601 timestamp like 2026-12-26T04:30:00Z, got {text!r}"
             ) from None
         return datetime(only_date.year, only_date.month, only_date.day, tzinfo=UTC)
+    # The date part of a full timestamp is held to the same dashed
+    # shape, so a compact or week date cannot slip in with a time
+    # attached on newer Pythons either.
+    try:
+        _calendar_date(cleaned[:10])
+    except ValueError:
+        raise ValidationError(
+            f"{field} must be an ISO 8601 timestamp like 2026-12-26T04:30:00Z, got {text!r}"
+        ) from None
+    if len(cleaned) <= 10 or cleaned[10] not in "T ":
+        raise ValidationError(
+            f"{field} must be an ISO 8601 timestamp like 2026-12-26T04:30:00Z, got {text!r}"
+        )
     candidate = cleaned.replace("Z", "+00:00") if cleaned.endswith("Z") else cleaned
     try:
         parsed = datetime.fromisoformat(candidate)
@@ -157,10 +187,10 @@ def planned_moment(value: str | None, *, field: str) -> str:
 
 
 def parse_date(text: str, *, field: str = "date") -> date:
-    """Parse a ``YYYY-MM-DD`` calendar date."""
+    """Parse a ``YYYY-MM-DD`` calendar date; no other shape is accepted."""
     cleaned = text.strip()
     try:
-        return date.fromisoformat(cleaned)
+        return _calendar_date(cleaned)
     except ValueError:
         raise ValidationError(f"{field} must be a date like 2026-12-26, got {text!r}") from None
 

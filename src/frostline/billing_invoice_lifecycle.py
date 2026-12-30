@@ -22,6 +22,7 @@ from typing import Any
 
 from frostline import audit, billing, currency, db
 from frostline.billing_invoices import _invoice_row, _normalize_number, get_invoice
+from frostline.billing_rates import require_draft_issuable
 from frostline.errors import StateError, ValidationError
 from frostline.money import format_money
 from frostline.render import row_to_dict
@@ -49,7 +50,12 @@ def issue_invoice(
     issued_at: str | None = None,
     actor: str | None = None,
 ) -> dict[str, Any]:
-    """Issue a draft invoice; due date follows the customer's terms."""
+    """Issue a draft invoice; due date follows the customer's terms.
+
+    A draft created before its period had finished is refused: its
+    amounts are projections, so it must be cancelled and recreated
+    for the finished period.
+    """
     issued_ts = normalize_ts(issued_at, field="issued at") if issued_at else now_ts()
     issued_day = parse_date(issued_ts[:10], field="issued at")
     with db.transaction(conn):
@@ -58,6 +64,11 @@ def issue_invoice(
             raise StateError(
                 f"invoice {row['number']} is {row['status']}; only a draft can be issued"
             )
+        require_draft_issuable(
+            number=str(row["number"]),
+            period_end=str(row["period_end"] or ""),
+            created_at=str(row["created_at"]),
+        )
         customer = conn.execute(
             "SELECT code, billing_terms_days FROM customers WHERE id = ?", (row["customer_id"],)
         ).fetchone()

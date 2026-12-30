@@ -153,21 +153,23 @@ goes like this:
    side by side, with the period's temperature alerts — 100% in
    band on 4% coverage is one reading, not a day of proof, and
    Frostline says so.
-8. **Invoice (Billing, then Invoices).** On **Billing**, save the
+8. **Preview the invoice (Billing).** On **Billing**, save the
    customer's price list if it is not there yet, then pick the
-   customer and the period you are billing — for this day
-   `2026-12-01` to `2026-12-31`, the contract month; the period
-   dates start blank and are never guessed, and the storage charge
-   depends on them — and press **Preview charges**: storage,
-   receiving, picking, and shipping are reconstructed day by day
-   from the movement ledger, and nothing is saved. When the
-   preview matches the contract, press **Create draft invoice**,
-   then **Issue invoice** on the draft. The invoice page then
-   names the payment due date — 30 days on for this customer, so
-   an invoice issued on 2026-12-29 is due 2027-01-28 — ready to
-   tell the customer. The issued invoice also appears on
-   **Invoices**; click its number to see lines, tax, total,
-   due date, and payments.
+   customer and the period — for this day `2026-12-01` to
+   `2026-12-29`, through today; the period dates start blank and
+   are never guessed, and the storage charge depends on them — and
+   press **Preview charges**: storage, receiving, picking, and
+   shipping are reconstructed day by day from the movement ledger,
+   and nothing is saved. The preview is written as an estimate
+   until today only, because an invoice is only for a finished
+   period and today is not finished yet, so there is no draft
+   button today. The invoice is made next morning, when the period
+   has finished: create the draft, check it, then **Issue
+   invoice**; the invoice page then names the payment due date —
+   30 days on for this customer, so an invoice issued on
+   2026-12-30 is due 2027-01-29 — ready to tell the customer. A
+   customer leaving for good today gets their final invoice
+   tomorrow, once today has finished.
 9. **Close the day.** No temperature alert left unacknowledged,
    every delivery note imported or corrected, today's orders
    shipped or visibly still draft (on this day ORD-4002 ends the
