@@ -3,6 +3,13 @@
 All notable changes to Frostline are documented here. The format
 follows Keep a Changelog, and versions follow Semantic Versioning.
 
+## [0.78.2] - 2026-12-30
+
+### Fixed
+
+- Shipping into an invoiced period or the future is refused, billed-day charges carry forward, and future money dates are rejected.
+- The tutorial previews the open period today and invoices it the next morning, and the guides show invoice generation only for finished periods.
+
 ## [0.78.1] - 2026-12-30
 
 ### Fixed

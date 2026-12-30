@@ -38,6 +38,7 @@ from frostline.interchange_import_common import (
     _text,
     _timestamp,
 )
+from frostline.timeutil import parse_date, today_utc
 from frostline.validation import optional_text, require_choice, require_code, require_text
 
 if TYPE_CHECKING:
@@ -92,6 +93,9 @@ def import_fixed_assets(imp: _Importer, rows: list[Any]) -> None:
             raise ValidationError(f"useful life must be 1 to {MAX_LIFE_MONTHS} months")
         acquired_on = _date(row, "acquired_on")
         disposed_on = _opt_date(row, "disposed_on")
+        for field, day in (("acquired_on", acquired_on), ("disposed_on", disposed_on)):
+            if day and parse_date(day, field=field) > today_utc():
+                raise ValidationError(f"asset {code} {field} {day} is in the future")
         _check_stamps(
             f"asset {code}", status, {"disposed_on": disposed_on}, {"disposed_on": ("disposed",)}
         )
@@ -158,6 +162,8 @@ def import_asset_revaluations(imp: _Importer, rows: list[Any]) -> None:
         code = require_code(_text(row, "asset_code"), field="asset code")
         asset = _parent_row(imp.conn, "fixed_assets", "code", code, "fixed asset")
         revalued_on = _date(row, "revalued_on")
+        if parse_date(revalued_on, field="revalued_on") > today_utc():
+            raise ValidationError(f"asset {code} revalued_on {revalued_on} is in the future")
         if revalued_on < str(asset["acquired_on"]):
             raise ValidationError(f"asset {code} was revalued before it was acquired")
         new_book = _cents(row, "new_book_cents")

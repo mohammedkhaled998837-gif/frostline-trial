@@ -72,6 +72,10 @@ def _settled_rows(
     Minutes and cents come from :func:`dock_reports.detention`, so
     the billed arithmetic can never drift from the reported one;
     the positive-charge filter therefore happens here, not in SQL.
+    A charge is selected by period end alone, with no period-start
+    floor: late paperwork typed into an already-billed period must
+    carry forward to the next invoice instead of being stranded
+    unbilled, and the claim link still charges it exactly once.
     """
     clauses = [_SETTLED_UNCHARGED]
     params: list[object] = []
@@ -80,9 +84,6 @@ def _settled_rows(
     elif customer_id is not None:
         clauses.append(f"{_PAYER_ID} = ?")
         params.append(customer_id)
-    if period_start is not None:
-        clauses.append("substr(appts.departed_at, 1, 10) >= ?")
-        params.append(format_date(period_start))
     if period_end is not None:
         clauses.append("substr(appts.departed_at, 1, 10) <= ?")
         params.append(format_date(period_end))

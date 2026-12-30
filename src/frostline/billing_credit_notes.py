@@ -16,7 +16,7 @@ from frostline.billing_extras import CREDITABLE_STATUSES, invoice_row
 from frostline.errors import NotFoundError, StateError, ValidationError
 from frostline.money import format_money
 from frostline.numbering import next_sequence_number
-from frostline.timeutil import normalize_ts, now_ts
+from frostline.timeutil import now_ts, require_not_future
 from frostline.validation import require_positive_int
 
 
@@ -142,7 +142,7 @@ def _clean_issued_ts(issued_at: str | None, invoice: sqlite3.Row) -> str:
     if issued_at is None:
         issued_ts = now_ts()
     elif isinstance(issued_at, str) and issued_at.strip():
-        issued_ts = normalize_ts(issued_at, field="issued at")
+        issued_ts = require_not_future(issued_at, field="issued at")
     else:
         raise ValidationError(f"issued at must be an ISO 8601 timestamp, got {issued_at!r}")
     invoice_issued_at = str(invoice["issued_at"] or "")

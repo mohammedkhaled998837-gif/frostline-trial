@@ -29,6 +29,20 @@ def load_checker() -> ModuleType:
 
 checker = load_checker()
 
+
+def load_size_checker() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "check_file_sizes", REPO_ROOT / "scripts" / "check_file_sizes.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+size_checker = load_size_checker()
+
 BLOCK = """\
 def alpha(value):
     total = value + 1
@@ -109,6 +123,69 @@ def test_analysis_is_deterministic(tmp_path: Path) -> None:
 def test_repo_source_is_under_the_ceiling() -> None:
     report = checker.analyze([REPO_ROOT / "src"])
     assert report.percent <= checker.DEFAULT_MAX_PERCENT
+
+
+def write_lines(root: Path, relative: str, lines: int) -> None:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("VALUE = 1\n" * lines, encoding="utf-8")
+
+
+def recorded_tree(root: Path) -> None:
+    """A tree holding only the exempt and recorded files, at size."""
+    for relative in size_checker.EXEMPTIONS:
+        write_lines(root, relative, size_checker.LIMIT + 70)
+    for relative, size in size_checker.KNOWN_OVER_LIMIT.items():
+        write_lines(root, relative, size)
+
+
+def test_file_size_gate_accepts_limit_exception_and_recorded(tmp_path: Path) -> None:
+    recorded_tree(tmp_path)
+    write_lines(tmp_path, "src/frostline/at_limit.py", size_checker.LIMIT)
+    assert size_checker.check(tmp_path) == []
+    assert size_checker.main([str(tmp_path)]) == 0
+
+
+def test_file_size_gate_rejects_new_over_limit_and_growth(tmp_path: Path) -> None:
+    recorded_tree(tmp_path)
+    write_lines(tmp_path, "src/frostline/big.py", size_checker.LIMIT + 1)
+    grown = "src/frostline/holidays.py"
+    write_lines(tmp_path, grown, size_checker.KNOWN_OVER_LIMIT[grown] + 1)
+    problems = size_checker.check(tmp_path)
+    assert any("big.py" in problem and "over the" in problem for problem in problems)
+    assert any("holidays.py" in problem and "grown past" in problem for problem in problems)
+    assert size_checker.main([str(tmp_path)]) == 1
+
+
+def test_file_size_gate_ratchets_down_and_drops_finished(tmp_path: Path) -> None:
+    recorded_tree(tmp_path)
+    shrunk = "src/frostline/holidays.py"
+    write_lines(tmp_path, shrunk, size_checker.KNOWN_OVER_LIMIT[shrunk] - 1)
+    finished = "src/frostline/interchange_import_yard_stays.py"
+    write_lines(tmp_path, finished, size_checker.LIMIT)
+    problems = size_checker.check(tmp_path)
+    assert any("holidays.py" in problem and "lower the recorded" in problem for problem in problems)
+    assert any(
+        "interchange_import_yard_stays.py" in problem and "remove its" in problem
+        for problem in problems
+    )
+
+
+def test_repo_source_obeys_file_size_gate_and_docs_name_it() -> None:
+    assert list(size_checker.EXEMPTIONS) == ["src/frostline/db_migrations.py"]
+    assert size_checker.check(REPO_ROOT) == []
+    for relative in size_checker.KNOWN_OVER_LIMIT:
+        assert (
+            size_checker.line_count(REPO_ROOT / relative)
+            == (size_checker.KNOWN_OVER_LIMIT[relative])
+        )
+    contributing = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    architecture = (REPO_ROOT / "docs" / "architecture.md").read_text(encoding="utf-8")
+    for text in (contributing, architecture):
+        assert "db_migrations" in text
+        assert "check_file_sizes.py" in text
+        for relative in size_checker.KNOWN_OVER_LIMIT:
+            assert Path(relative).stem in text
 
 
 def test_seed_helpers_insert_expected_rows(conn: sqlite3.Connection) -> None:

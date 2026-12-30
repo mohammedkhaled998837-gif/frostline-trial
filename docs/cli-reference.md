@@ -1310,7 +1310,7 @@ period.
 | Command | Purpose | Key options | Example |
 |---|---|---|---|
 | `invoice preview CUSTOMER` | Price a period without invoicing | `--start`*, `--end`*, `--rate-card` | `frostline invoice preview ACME --start 2026-12-01 --end 2026-12-31` |
-| `invoice generate CUSTOMER` | Build a draft invoice (`INV-YYYY-NNNN`) | `--start`*, `--end`*, `--rate-card`, `--force` (overlap an existing invoice) | `frostline invoice generate ACME --start 2026-12-01 --end 2026-12-31` |
+| `invoice generate CUSTOMER` | Build a draft invoice (`INV-YYYY-NNNN`) for a finished period | `--start`*, `--end`*, `--rate-card`, `--force` (overlap an existing invoice) | `frostline invoice generate ACME --start 2026-11-01 --end 2026-11-30` |
 | `invoice list` | List invoices | `--customer`, `--status` (`draft`/`issued`/`paid`/`overdue`/`void`) | `frostline invoice list --status issued` |
 | `invoice show NUMBER` | Invoice with lines | — | `frostline invoice show INV-2026-0001` |
 | `invoice issue NUMBER` | Issue a draft; due date from customer terms | `--at` | `frostline invoice issue INV-2026-0001` |
@@ -1405,8 +1405,8 @@ chased blindly.
 | Command | Purpose | Key options | Example |
 |---|---|---|---|
 | `billing prorate-preview CUSTOMER` | Price a period across mid-period rate-card changes, per segment | `--start`*, `--end`* | `frostline billing prorate-preview ACME --start 2026-12-01 --end 2026-12-31` |
-| `billing prorate-generate CUSTOMER` | Draft an invoice priced across rate-card changes | `--start`*, `--end`*, `--force` (overlap an existing invoice) | `frostline billing prorate-generate ACME --start 2026-12-01 --end 2026-12-31` |
-| `billing run` | Invoice every active customer for a period, one outcome per customer | `--start`*, `--end`*, `--dry-run`, `--prorated`, `--issue` | `frostline billing run --start 2026-12-01 --end 2026-12-31 --dry-run` |
+| `billing prorate-generate CUSTOMER` | Draft an invoice priced across rate-card changes, for a finished period | `--start`*, `--end`*, `--force` (overlap an existing invoice) | `frostline billing prorate-generate ACME --start 2026-11-01 --end 2026-11-30` |
+| `billing run` | Invoice every active customer for a finished period, one outcome per customer | `--start`*, `--end`*, `--dry-run`, `--prorated`, `--issue` | `frostline billing run --start 2026-11-01 --end 2026-11-30 --dry-run` |
 
 Plain `invoice generate` prices the whole period at the card in
 force at the period start; the prorated commands split the period

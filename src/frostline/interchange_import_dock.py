@@ -44,7 +44,7 @@ from frostline.interchange_import_common import (
     _terminal_field_upsert,
     _text,
 )
-from frostline.timeutil import normalize_ts
+from frostline.timeutil import normalize_ts, require_not_future
 from frostline.validation import (
     optional_email,
     optional_text,
@@ -170,6 +170,13 @@ def import_dock_carriers(imp: _Importer, rows: list[Any]) -> None:
     imp._each("dock_carriers", rows, handle)
 
 
+def _require_events_not_future(**stamps: str) -> None:
+    """Actual event stamps are never future; the booked window may be."""
+    for field, stamp in stamps.items():
+        if stamp:
+            require_not_future(stamp, field=field)
+
+
 def _check_appointment_state(
     number: str,
     *,
@@ -253,6 +260,12 @@ def import_dock_appointments(imp: _Importer, rows: list[Any]) -> None:
         loading_started_at = _opt_timestamp(row, "loading_started_at")
         departed_at = _opt_timestamp(row, "departed_at")
         closed_at = _opt_timestamp(row, "closed_at")
+        _require_events_not_future(
+            arrived_at=arrived_at,
+            loading_started_at=loading_started_at,
+            departed_at=departed_at,
+            closed_at=closed_at,
+        )
         _check_appointment_state(
             number,
             status=status,

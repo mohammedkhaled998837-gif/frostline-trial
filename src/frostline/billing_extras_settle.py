@@ -15,7 +15,7 @@ from typing import Any
 from frostline import audit, billing_extras, db
 from frostline.errors import StateError, ValidationError
 from frostline.money import format_money
-from frostline.timeutil import normalize_ts, now_ts
+from frostline.timeutil import now_ts, require_not_future
 from frostline.validation import actor_name, optional_text, require_choice, require_positive_int
 
 
@@ -65,7 +65,7 @@ def refund_credit(
         )
     refund_method = require_choice(method, billing_extras.REFUND_METHODS, field="refund method")
     refund_reference = optional_text(reference, field="refund reference", max_length=120)
-    refunded_ts = normalize_ts(refunded_at, field="refunded at") if refunded_at else now_ts()
+    refunded_ts = require_not_future(refunded_at, field="refunded at") if refunded_at else now_ts()
     with db.transaction(conn):
         claim = conn.execute(
             "UPDATE credit_notes SET refunded_cents = refunded_cents + ? "

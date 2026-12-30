@@ -26,7 +26,7 @@ from frostline.billing_rates import require_draft_issuable
 from frostline.errors import StateError, ValidationError
 from frostline.money import format_money
 from frostline.render import row_to_dict
-from frostline.timeutil import add_days, format_date, normalize_ts, now_ts, parse_date
+from frostline.timeutil import add_days, format_date, now_ts, parse_date, require_not_future
 from frostline.validation import (
     add_filter,
     optional_text,
@@ -56,7 +56,7 @@ def issue_invoice(
     amounts are projections, so it must be cancelled and recreated
     for the finished period.
     """
-    issued_ts = normalize_ts(issued_at, field="issued at") if issued_at else now_ts()
+    issued_ts = require_not_future(issued_at, field="issued at") if issued_at else now_ts()
     issued_day = parse_date(issued_ts[:10], field="issued at")
     with db.transaction(conn):
         row = _invoice_row(conn, number)
@@ -139,7 +139,7 @@ def record_payment(
     amount = require_positive_int(amount_cents, field="payment amount")
     pay_method = require_choice(method, PAYMENT_METHODS, field="payment method")
     pay_reference = optional_text(reference, field="payment reference", max_length=120)
-    received_ts = normalize_ts(received_at, field="received at") if received_at else now_ts()
+    received_ts = require_not_future(received_at, field="received at") if received_at else now_ts()
     # Balance check inside the transaction: two concurrent payments
     # checked against the same stale balance would both pass, then
     # over-collect while paid_cents lost one of them.

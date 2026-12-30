@@ -19,7 +19,7 @@ from typing import Any
 from frostline import audit, billing_extras, db
 from frostline.errors import StateError, ValidationError
 from frostline.money import format_money
-from frostline.timeutil import normalize_ts, now_ts
+from frostline.timeutil import now_ts, require_not_future
 from frostline.validation import actor_name, require_positive_int
 
 
@@ -71,7 +71,7 @@ def apply_credit(
             f"applying {format_money(amount)} exceeds the balance of "
             f"{format_money(balance)} on invoice {invoice['number']}"
         )
-    applied_ts = normalize_ts(applied_at, field="applied at") if applied_at else now_ts()
+    applied_ts = require_not_future(applied_at, field="applied at") if applied_at else now_ts()
     with db.transaction(conn):
         # Claim the credit and the invoice balance with guarded,
         # relative updates first: the checks above read state a

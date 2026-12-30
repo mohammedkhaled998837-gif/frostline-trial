@@ -32,9 +32,15 @@ db_migrations   numbered schema migrations (append-only)
   seams into sibling modules (`orders_allocation`, `sites_arrivals`,
   `quality_ncr`, …) with the original module kept as a facade that
   re-exports the public surface, so callers never chase internals.
-  No service file exceeds 500 lines; the migration registry
-  (`db_migrations`) is the one deliberate exception, since migration
-  order is its whole content.
+  Source files are capped at 500 lines, enforced in CI by
+  `scripts/check_file_sizes.py`. The migration registry
+  (`db_migrations`) is the sole deliberate exception, since
+  migration order is its whole content. Three files are currently
+  over the cap and are recorded in the checker at their exact
+  sizes until they are split: `holidays`, `interchange_snapshot`,
+  and `interchange_import_yard_stays`. They are debt, not further
+  exceptions: they may not grow, their recorded sizes only
+  ratchet down, and no new file may join the list.
 - **Core modules** hold the exactness guarantees: money in integer
   cents, temperatures in integer milli-degrees, timestamps in UTC,
   typed errors with stable exit codes.

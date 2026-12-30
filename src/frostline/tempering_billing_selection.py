@@ -65,9 +65,10 @@ def _billable_rows(
     if customer_id is not None:
         clauses.append("jobs.customer_id = ?")
         params.append(customer_id)
-    if period_start is not None:
-        clauses.append("substr(jobs.finished_at, 1, 10) >= ?")
-        params.append(format_date(period_start))
+    # No period-start floor: a job finished in an already-billed
+    # period (late paperwork) carries forward to the next invoice
+    # instead of being stranded unbilled; the claim link still
+    # charges it exactly once.
     if period_end is not None:
         clauses.append("substr(jobs.finished_at, 1, 10) <= ?")
         params.append(format_date(period_end))

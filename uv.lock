@@ -360,7 +360,7 @@ wheels = [
 
 [[package]]
 name = "frostline"
-version = "0.78.1"
+version = "0.78.2"
 source = { editable = "." }
 dependencies = [
     { name = "tzdata", marker = "sys_platform == 'win32'" },

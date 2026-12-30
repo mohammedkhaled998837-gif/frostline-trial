@@ -45,7 +45,7 @@ from frostline.interchange_import_common import (
     _timestamp,
 )
 from frostline.tempering_reports import JOB_KINDS, JOB_STATUSES, KIND_CHAMBERS
-from frostline.timeutil import format_ts, normalize_ts, parse_ts
+from frostline.timeutil import format_ts, normalize_ts, parse_ts, require_not_future
 from frostline.validation import (
     actor_name,
     format_temp,
@@ -224,6 +224,9 @@ def import_tempering_jobs(imp: _Importer, rows: list[Any]) -> None:
             )
         started_at = _opt_timestamp(row, "started_at")
         finished_at = _opt_timestamp(row, "finished_at")
+        for field, stamp in (("started_at", started_at), ("finished_at", finished_at)):
+            if stamp:
+                require_not_future(stamp, field=field)
         achieved_raw = _opt_int(row, "achieved_core_milli")
         achieved = (
             require_temp_milli(achieved_raw, field="achieved core temperature")

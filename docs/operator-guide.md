@@ -369,12 +369,19 @@ frostline rate resolve ACME --on 2026-12-31
 Preview a period before invoicing it. Storage is reconstructed day
 by day from the movement ledger — units received on a day are
 charged for that day, units picked on a day are not — so the number
-can be explained lot by lot. Generating the same customer and period
-twice is refused while a non-void invoice overlaps it; `--force`
-overrides, and the overlap will be visible to anyone who looks.
+can be explained lot by lot. An invoice is only for a finished
+period, so preview December on 2026-12-31 as an estimate until
+today, then generate it next morning, 2027-01-01, once December
+has finished; generating a period ending today or later is
+refused. Generating the same customer and period twice is refused
+while a non-void invoice overlaps it; `--force` overrides the
+overlap, never the finished-period rule, and the overlap will be
+visible to anyone who looks.
 
 ```bash
+# 2026-12-31: preview the open period, estimate until today
 frostline invoice preview ACME --start 2026-12-01 --end 2026-12-31
+# 2027-01-01, next morning: generate the finished period
 frostline invoice generate ACME --start 2026-12-01 --end 2026-12-31
 frostline invoice show INV-2026-0001
 frostline invoice adjust INV-2026-0001 -12.50 \
@@ -1030,7 +1037,8 @@ Before generating, preview what will land:
 frostline tempering bill-preview ACME \
     --from 2026-12-01 --to 2026-12-31
 frostline tempering unbilled --customer ACME
-# generate and issue as in section 5; tempering lines join storage
+# next morning, once the period has finished, generate and issue
+# as in section 5; tempering lines join storage
 frostline tempering billed --invoice INV-2026-0001
 ```
 
@@ -1211,7 +1219,8 @@ to price it, and waits rather than landing on a guess:
 ```bash
 frostline contracts unbilled
 frostline contracts bill-preview ACME --from 2026-12-01 --to 2026-12-31
-# generate and issue as in section 5; shortfall lines join storage
+# next morning, once the period has finished, generate and issue
+# as in section 5; shortfall lines join storage
 frostline contracts billed --customer ACME
 ```
 
@@ -1235,7 +1244,8 @@ frostline dock unbilled
 frostline dock bill-assign APT-2026-0042 ACME \
     --note "customer-caused delay, per agreement"
 frostline dock bill-preview ACME --from 2026-12-01 --to 2026-12-31
-# generate and issue as in section 5; detention lines join storage
+# next morning, once the period has finished, generate and issue
+# as in section 5; detention lines join storage
 frostline dock billed --customer ACME
 ```
 
@@ -3466,7 +3476,8 @@ frostline expiry sweep
 frostline movement verify
 frostline doctor
 frostline invoice overdue-sweep
-# preview, generate, and issue per customer (section 5)
+# preview today; next morning, once the period has finished,
+# generate and issue per customer (section 5)
 frostline report statement
 # service-level review and energy allocation (sections 11-12)
 frostline sla breaches --from 2026-12-01 --to 2026-12-31

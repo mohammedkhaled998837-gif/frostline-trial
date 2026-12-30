@@ -14,7 +14,7 @@ import sqlite3
 from typing import Any
 
 from frostline import audit, db
-from frostline.errors import StateError, ValidationError
+from frostline.errors import ConflictError, StateError, ValidationError
 from frostline.inventory_common import record_movement
 from frostline.orders_common import (
     _allocations,
@@ -102,11 +102,38 @@ def ship_order(
     shipped_at: str | None = None,
     actor: str | None = None,
 ) -> dict[str, Any]:
-    """Ship a packed order: allocations ship, quantities are final."""
+    """Ship a packed order: allocations ship, quantities are final.
+
+    The shipped day decides which invoice prices the shipping fee, so
+    a future day is refused and so is a day inside a period this
+    customer was already invoiced for: that invoice is priced, and
+    no later invoice would ever pick the fee up. An older day in a
+    period not yet invoiced is fine; its invoice prices the fee.
+    """
     when = normalize_ts(shipped_at, field="shipped time") if shipped_at else now_ts()
     with db.transaction(conn):
         order = _order_row(conn, reference)
         _require_status(order, ("packed",), "ship")
+        if when > now_ts():
+            raise ValidationError(
+                f"shipped time {when} is in the future; ship the order when it actually leaves"
+            )
+        billed = conn.execute(
+            "SELECT number, period_start, period_end FROM invoices "
+            "WHERE customer_id = ? AND status != 'void' "
+            "AND period_start != '' AND period_start <= ? AND period_end >= ? "
+            "ORDER BY id LIMIT 1",
+            (int(order["customer_id"]), when[:10], when[:10]),
+        ).fetchone()
+        if billed is not None:
+            raise ConflictError(
+                f"order {order['reference']} cannot ship on {when[:10]}: "
+                f"invoice {billed['number']} already covers "
+                f"{billed['period_start']} to {billed['period_end']} for customer "
+                f"{order['customer_code']}, so the shipping fee would never be "
+                f"billed; ship on a day outside that period, or void invoice "
+                f"{billed['number']} and bill the period again"
+            )
         for allocation in _allocations(conn, int(order["id"])):
             if allocation["status"] != "picked":
                 continue

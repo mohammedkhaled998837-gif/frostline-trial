@@ -36,6 +36,10 @@ jobs:
       - name: Duplication gate
         # Ceiling lives in scripts/check_duplication.py and only ratchets down.
         run: uv run --no-sync python scripts/check_duplication.py
+      - name: File size gate
+        # 500-line cap; db_migrations is the sole deliberate exception and
+        # the recorded over-limit files in the checker may only shrink.
+        run: uv run --no-sync python scripts/check_file_sizes.py
       - name: Test with coverage floor
         # Floor mirrors fail_under in pyproject.toml; raise both together.
         run: uv run --no-sync python -m pytest --cov --cov-report=term-missing --cov-fail-under=90
