@@ -1,0 +1,4 @@
+reference,customer_code,sku,qty,requested_ship_at,carrier,note
+ORD-4001,HARBOUR,SALMON-5KG,100,2026-12-29T14:00:00Z,ColdHaul,Deliver to gate 2
+ORD-4002,HARBOUR,PEAS-10KG,,29/12/2026,ColdHaul,
+ORD-4001,HARBOUR,SALMON-5KG,100,2026-12-29T14:00:00Z,ColdHaul,Deliver to gate 2

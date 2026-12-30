@@ -1,0 +1,4 @@
+customer_code,sku,name,unit,temp_class,allowed_chamber_kinds,shelf_life_days,weight_grams
+HARBOUR,SALMON-5KG,Salmon fillets 5 kg,case,frozen,freezer,270,5200
+HARBOUR,PEAS-10KG,Frozen peas 10 kg,case,frozen,freezer,365,10200
+NILE,CHEESE-2KG,White cheese 2 kg,case,chilled,chiller,60,2100

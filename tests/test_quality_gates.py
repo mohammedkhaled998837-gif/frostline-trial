@@ -1,0 +1,132 @@
+"""The duplication gate and shared seed helpers behave as documented."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sqlite3
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+from helpers import seed_chamber, seed_customer, seed_location, seed_lot, seed_product
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_checker() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "check_duplication", REPO_ROOT / "scripts" / "check_duplication.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+checker = load_checker()
+
+BLOCK = """\
+def alpha(value):
+    total = value + 1
+    total = total * 2
+    total = total - 3
+    total = total + 4
+    return total
+"""
+
+
+def write(path: Path, text: str) -> Path:
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_identical_blocks_are_counted(tmp_path: Path) -> None:
+    write(tmp_path / "a.py", BLOCK)
+    write(tmp_path / "b.py", BLOCK.replace("alpha", "beta"))
+    report = checker.analyze([tmp_path], window=5)
+    # Only the function header differs; the 5 body lines are duplicated.
+    assert report.duplicated_lines == 10
+    assert report.significant_lines == 12
+    assert report.percent == pytest.approx(100.0 * 10 / 12)
+    assert report.blocks[0].lines == 5
+
+
+def test_unique_code_reports_zero(tmp_path: Path) -> None:
+    write(tmp_path / "a.py", BLOCK)
+    write(tmp_path / "b.py", "VALUE = 1\nOTHER = 2\n")
+    report = checker.analyze([tmp_path], window=5)
+    assert report.duplicated_lines == 0
+    assert report.percent == 0.0
+    assert report.blocks == []
+
+
+def test_imports_comments_and_docstrings_are_ignored(tmp_path: Path) -> None:
+    header = '"""Module docs.\n\nLong explanation.\n"""\nimport os\nimport sys\n# a note\n\n'
+    write(tmp_path / "a.py", header + "VALUE = 1\n")
+    write(tmp_path / "b.py", header + "VALUE = 2\n")
+    report = checker.analyze([tmp_path], window=3)
+    assert report.significant_lines == 2
+    assert report.duplicated_lines == 0
+
+
+def test_whitespace_is_normalized_but_identifiers_are_not(tmp_path: Path) -> None:
+    write(tmp_path / "a.py", "x = compute(1)\ny = compute(2)\nz = compute(3)\n")
+    write(tmp_path / "b.py", "x  =   compute(1)\n    y = compute(2)\nz = compute(3)\n")
+    write(tmp_path / "c.py", "p = compute(1)\nq = compute(2)\nr = compute(3)\n")
+    report = checker.analyze([tmp_path], window=3)
+    assert report.duplicated_lines == 6  # a.py and b.py only
+
+
+def test_window_below_two_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="window"):
+        checker.analyze([tmp_path], window=1)
+
+
+def test_main_exit_codes_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write(tmp_path / "a.py", BLOCK)
+    write(tmp_path / "b.py", BLOCK)
+    assert checker.main([str(tmp_path), "--max-percent", "100"]) == 0
+    capsys.readouterr()
+    assert checker.main([str(tmp_path), "--max-percent", "1", "--json"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is False
+    assert payload["percent"] == 100.0
+    assert payload["blocks"][0]["lines"] == 6
+
+
+def test_analysis_is_deterministic(tmp_path: Path) -> None:
+    write(tmp_path / "b.py", BLOCK)
+    write(tmp_path / "a.py", BLOCK)
+    first = checker.analyze([tmp_path], window=4).to_dict()
+    second = checker.analyze([tmp_path], window=4).to_dict()
+    assert first == second
+
+
+def test_repo_source_is_under_the_ceiling() -> None:
+    report = checker.analyze([REPO_ROOT / "src"])
+    assert report.percent <= checker.DEFAULT_MAX_PERCENT
+
+
+def test_seed_helpers_insert_expected_rows(conn: sqlite3.Connection) -> None:
+    chamber_id = seed_chamber(conn, status="maintenance")
+    location_id = seed_location(conn, chamber_id, capacity_units=10)
+    customer_id = seed_customer(conn, "BETA", terms=14)
+    product_id = seed_product(conn, customer_id, "MILK")
+    lot_id = seed_lot(conn, product_id, "L9", expiry_date="2027-01-01")
+    chamber = conn.execute("SELECT * FROM chambers WHERE id = ?", (chamber_id,)).fetchone()
+    assert chamber["name"] == "Chamber FZ-01"
+    assert chamber["status"] == "maintenance"
+    assert chamber["temp_min_milli"] == -25_000
+    location = conn.execute("SELECT * FROM locations WHERE id = ?", (location_id,)).fetchone()
+    assert location["code"] == "A-01-1"
+    assert location["capacity_units"] == 10
+    customer = conn.execute("SELECT * FROM customers WHERE id = ?", (customer_id,)).fetchone()
+    assert customer["name"] == "BETA Foods"
+    assert customer["billing_terms_days"] == 14
+    lot = conn.execute("SELECT * FROM lots WHERE id = ?", (lot_id,)).fetchone()
+    assert lot["lot_code"] == "L9"
+    assert lot["expiry_date"] == "2027-01-01"

@@ -1,0 +1,24 @@
+# Frostline as a one-shot CLI service.
+#
+#   docker compose run --rm frostline chamber list
+#   docker compose run --rm frostline health
+#   docker compose run --rm frostline metrics --format prometheus
+#
+# The database lives on the named volume; back it up with
+#   docker compose run --rm frostline backup create --dir /data/backups
+
+services:
+  frostline:
+    build: .
+    image: frostline:latest
+    environment:
+      FROSTLINE_DB: /data/frostline.db
+      FROSTLINE_ACTOR: ${FROSTLINE_ACTOR:-operator}
+      FROSTLINE_LOG_LEVEL: ${FROSTLINE_LOG_LEVEL:-INFO}
+      FROSTLINE_LOG_FORMAT: ${FROSTLINE_LOG_FORMAT:-json}
+    volumes:
+      - frostline-data:/data
+    command: ["--help"]
+
+volumes:
+  frostline-data:

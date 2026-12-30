@@ -1,0 +1,27 @@
+# Pinned development dependencies for Frostline.
+#
+# Frostline itself has no runtime dependencies; this lockfile pins the
+# exact tool versions used for linting, type checking, and tests so CI
+# and local runs agree. It mirrors the [dev] extra in pyproject.toml
+# plus that extra's transitive dependencies, as resolved in the
+# project virtual environment.
+#
+# Regenerate after changing the [dev] extra:
+#   python -m venv .venv && .venv/bin/pip install -e ".[dev]"
+#   .venv/bin/pip freeze --exclude-editable > requirements-dev.lock
+# then restore this header. CI installs from this file and audits it
+# with pip-audit; Dependabot proposes pin updates weekly.
+ast_serialize==0.13.1
+coverage==7.18.0
+iniconfig==2.3.1
+librt==0.17.0
+mypy==2.5.0
+mypy_extensions==1.2.0
+packaging==26.4
+pathspec==1.1.1
+pluggy==1.7.0
+Pygments==2.21.1
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.8
+typing_extensions==4.16.0

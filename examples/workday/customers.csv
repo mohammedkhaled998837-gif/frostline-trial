@@ -1,0 +1,3 @@
+code,name,email,billing_terms_days,credit_limit_cents
+HARBOUR,Harbour Foods,ops@harbour.example,30,1000000
+NILE,Nile Dairy,store@nile.example,14,500000

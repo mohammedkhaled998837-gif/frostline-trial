@@ -1,0 +1,320 @@
+"""Deep edge-case tests for statements, proration, and billing runs.
+
+Split from test_deep_billing.py at the statements seam; credit-note
+and dunning edges stay there.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+from frostline import (
+    billing,
+    billing_extras_runs,
+    billing_extras_statements,
+)
+from frostline.errors import NotFoundError, StateError, ValidationError
+from helpers import seed_customer, seed_lot, seed_product
+from test_billing_extras import seed_invoice
+from test_deep_billing import NOW, issue
+
+# -- statements ---------------------------------------------------------------
+
+
+def test_statement_opening_balance_and_same_day_order(conn: sqlite3.Connection) -> None:
+    customer_id = seed_customer(conn, now=NOW)
+    seed_invoice(
+        conn,
+        customer_id,
+        "INV-DEC",
+        total_cents=10000,
+        issued_at="2025-12-05T09:00:00Z",
+        due_at="2026-01-04",
+        lines=[("Storage", 10000)],
+    )
+    seed_invoice(
+        conn,
+        customer_id,
+        "INV-JAN",
+        total_cents=8000,
+        issued_at="2026-01-10T09:00:00Z",
+        due_at="2026-02-09",
+        lines=[("Storage", 8000)],
+    )
+    invoice_id = int(
+        conn.execute("SELECT id FROM invoices WHERE number = 'INV-JAN'").fetchone()["id"]
+    )
+    conn.execute(
+        "INSERT INTO payments (invoice_id, amount_cents, method, received_at, created_at) "
+        "VALUES (?, 8000, 'bank', '2026-01-10T15:00:00Z', ?)",
+        (invoice_id, NOW),
+    )
+    conn.commit()
+    statement = billing_extras_statements.customer_statement(
+        conn, "ACME", period_start="2026-01-01", period_end="2026-01-31"
+    )
+    assert statement["opening_balance_cents"] == 10000
+    # Same day: the invoice lands before its payment, so the running
+    # balance never dips below the opening balance on paper.
+    assert [entry["kind"] for entry in statement["entries"]] == ["invoice", "payment"]
+    assert [entry["running_balance_cents"] for entry in statement["entries"]] == [18000, 10000]
+    assert statement["closing_balance_cents"] == 10000
+
+
+def test_statement_excludes_drafts_voids_and_outside_period(conn: sqlite3.Connection) -> None:
+    customer_id = seed_customer(conn, now=NOW)
+    seed_invoice(conn, customer_id, "INV-DRAFT", status="draft", total_cents=5000)
+    seed_invoice(
+        conn,
+        customer_id,
+        "INV-VOID",
+        status="void",
+        total_cents=5000,
+        issued_at="2026-01-10T09:00:00Z",
+        lines=[("Storage", 5000)],
+    )
+    seed_invoice(
+        conn,
+        customer_id,
+        "INV-FEB",
+        total_cents=5000,
+        issued_at="2026-02-01T09:00:00Z",
+        due_at="2026-03-03",
+        lines=[("Storage", 5000)],
+    )
+    statement = billing_extras_statements.customer_statement(
+        conn, "ACME", period_start="2026-01-01", period_end="2026-01-31"
+    )
+    assert statement["entries"] == []
+    assert statement["closing_balance_cents"] == 0
+
+
+def test_statement_unapplied_credit_as_of_period_end(conn: sqlite3.Connection) -> None:
+    customer_id = seed_customer(conn, now=NOW)
+    seed_invoice(
+        conn,
+        customer_id,
+        total_cents=10000,
+        issued_at="2026-01-05T09:00:00Z",
+        lines=[("Storage", 10000)],
+    )
+    issue(conn, 4000, issued_at="2026-01-20")
+    january = billing_extras_statements.customer_statement(
+        conn, "ACME", period_start="2026-01-01", period_end="2026-01-31"
+    )
+    assert january["unapplied_credit_cents"] == 4000
+    assert january["net_owed_cents"] == 6000
+    # A period ending before the note was issued sees no credit.
+    early = billing_extras_statements.customer_statement(
+        conn, "ACME", period_start="2026-01-01", period_end="2026-01-19"
+    )
+    assert early["unapplied_credit_cents"] == 0
+    assert early["net_owed_cents"] == 10000
+
+
+def test_statement_period_validation_and_single_day(conn: sqlite3.Connection) -> None:
+    customer_id = seed_customer(conn, now=NOW)
+    seed_invoice(
+        conn,
+        customer_id,
+        total_cents=7000,
+        issued_at="2026-01-15T09:00:00Z",
+        lines=[("Storage", 7000)],
+    )
+    statement = billing_extras_statements.customer_statement(
+        conn, "ACME", period_start="2026-01-15", period_end="2026-01-15"
+    )
+    assert statement["invoiced_cents"] == 7000
+    with pytest.raises(ValidationError, match="before period start"):
+        billing_extras_statements.customer_statement(
+            conn, "ACME", period_start="2026-01-31", period_end="2026-01-01"
+        )
+    with pytest.raises(NotFoundError):
+        billing_extras_statements.customer_statement(
+            conn, "NOPE", period_start="2026-01-01", period_end="2026-01-31"
+        )
+
+
+def test_statement_text_rendering_truncates_and_closes(conn: sqlite3.Connection) -> None:
+    customer_id = seed_customer(conn, now=NOW)
+    seed_invoice(
+        conn,
+        customer_id,
+        total_cents=10000,
+        issued_at="2026-01-05T09:00:00Z",
+        lines=[("Storage", 10000)],
+    )
+    issue(conn, 2500, issued_at="2026-01-20")
+    statement = billing_extras_statements.customer_statement(
+        conn, "ACME", period_start="2026-01-01", period_end="2026-01-31"
+    )
+    text = billing_extras_statements.render_statement_text(statement)
+    assert "Statement for" in text
+    assert "Opening balance" in text
+    assert "Closing balance" in text
+    assert "Less unapplied credit" in text
+    assert "Net amount owed" in text
+    assert text.endswith("\n")
+    # Without unapplied credit the net lines are omitted.
+    statement["unapplied_credit_cents"] = 0
+    plain = billing_extras_statements.render_statement_text(statement)
+    assert "Less unapplied credit" not in plain
+
+
+# -- proration and billing run --------------------------------------------------
+
+
+def prorated_setup(conn: sqlite3.Connection) -> int:
+    customer_id = seed_customer(conn, now=NOW)
+    product_id = seed_product(conn, customer_id, "PEAS")
+    lot_id = seed_lot(conn, product_id, "L1")
+    conn.execute(
+        "INSERT INTO movements (kind, lot_id, qty_units, created_at) "
+        "VALUES ('receive', ?, 100, '2026-01-01T08:00:00Z')",
+        (lot_id,),
+    )
+    conn.commit()
+    return customer_id
+
+
+def rate_card(conn: sqlite3.Connection, name: str, **kwargs: object) -> dict:
+    defaults: dict[str, object] = {
+        "customer_code": "ACME",
+        "effective_from": "2026-01-01",
+        "storage_cents_per_unit_day": 10,
+        "receiving_cents_per_unit": 50,
+        "tax_rate_bps": 1000,
+    }
+    defaults.update(kwargs)
+    return billing.create_rate_card(conn, name=name, **defaults)  # type: ignore[arg-type]
+
+
+def prorated(conn: sqlite3.Connection) -> dict:
+    return billing_extras_runs.preview_charges_prorated(
+        conn, customer_code="ACME", period_start="2026-01-01", period_end="2026-01-31"
+    )
+
+
+def test_proration_card_starting_on_last_day_gets_one_day_segment(
+    conn: sqlite3.Connection,
+) -> None:
+    prorated_setup(conn)
+    rate_card(conn, "Old")
+    rate_card(conn, "New", effective_from="2026-01-31", storage_cents_per_unit_day=20)
+    preview = prorated(conn)
+    assert [(s["period_start"], s["period_end"]) for s in preview["segments"]] == [
+        ("2026-01-01", "2026-01-30"),
+        ("2026-01-31", "2026-01-31"),
+    ]
+    # 100 units: 30 days at 10c + 1 day at 20c, receiving at old card.
+    storage = [line for line in preview["lines"] if line["kind"] == "storage"]
+    assert [line["amount_cents"] for line in storage] == [30000, 2000]
+
+
+def test_proration_effective_to_is_inclusive(conn: sqlite3.Connection) -> None:
+    prorated_setup(conn)
+    rate_card(conn, "Old", effective_to="2026-01-15")
+    rate_card(conn, "New", effective_from="2026-01-01", storage_cents_per_unit_day=20)
+    preview = prorated(conn)
+    # Both cards exist from Jan 1; the later-created "New" would win
+    # resolution outright, so instead verify the boundary mechanics
+    # with a default card taking over after the customer card ends.
+    assert preview["segments"]
+    conn.execute("DELETE FROM rate_cards")
+    conn.commit()
+    rate_card(conn, "Customer old", effective_to="2026-01-15")
+    billing.create_rate_card(
+        conn,
+        name="Site default",
+        effective_from="2026-01-01",
+        storage_cents_per_unit_day=30,
+        receiving_cents_per_unit=50,
+        tax_rate_bps=1000,
+    )
+    preview = prorated(conn)
+    assert [(s["period_start"], s["rate_card_name"]) for s in preview["segments"]] == [
+        ("2026-01-01", "Customer old"),
+        ("2026-01-16", "Site default"),
+    ]
+
+
+def test_proration_cards_outside_period_do_not_split(conn: sqlite3.Connection) -> None:
+    prorated_setup(conn)
+    rate_card(conn, "Current")
+    rate_card(conn, "Future", effective_from="2026-02-01", storage_cents_per_unit_day=99)
+    rate_card(
+        conn,
+        "Expired",
+        effective_from="2025-01-01",
+        effective_to="2025-12-31",
+        storage_cents_per_unit_day=99,
+    )
+    preview = prorated(conn)
+    assert preview["prorated"] is False
+    assert len(preview["segments"]) == 1
+    assert preview["segments"][0]["rate_card_name"] == "Current"
+
+
+def test_proration_validation_and_missing_card(conn: sqlite3.Connection) -> None:
+    prorated_setup(conn)
+    with pytest.raises(ValidationError, match="before period start"):
+        billing_extras_runs.preview_charges_prorated(
+            conn, customer_code="ACME", period_start="2026-01-31", period_end="2026-01-01"
+        )
+    with pytest.raises(NotFoundError):
+        billing_extras_runs.preview_charges_prorated(
+            conn, customer_code="NOPE", period_start="2026-01-01", period_end="2026-01-31"
+        )
+    with pytest.raises(StateError):
+        prorated(conn)  # no rate card at all
+
+
+def test_billing_run_no_customers_and_dry_run_writes_nothing(
+    conn: sqlite3.Connection,
+) -> None:
+    result = billing_extras_runs.billing_run(
+        conn, period_start="2026-01-01", period_end="2026-01-31", dry_run=True
+    )
+    assert result["outcomes"] == []
+    assert result["counts"] == {}
+    prorated_setup(conn)
+    rate_card(conn, "Rates")
+    result = billing_extras_runs.billing_run(
+        conn, period_start="2026-01-01", period_end="2026-01-31", dry_run=True
+    )
+    assert result["outcomes"][0]["outcome"] == "would_generate"
+    assert conn.execute("SELECT COUNT(*) FROM invoices").fetchone()[0] == 0
+    assert (
+        conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'billing.run'").fetchone()[0]
+        == 0
+    )
+
+
+def test_billing_run_issue_and_error_isolation(conn: sqlite3.Connection) -> None:
+    prorated_setup(conn)
+    rate_card(conn, "Rates")
+    # BETA has activity but no rate card: its error must not stop ACME.
+    beta_id = seed_customer(conn, "BETA", now=NOW)
+    beta_product = seed_product(conn, beta_id, "CORN")
+    beta_lot = seed_lot(conn, beta_product, "L1")
+    conn.execute(
+        "INSERT INTO movements (kind, lot_id, qty_units, created_at) "
+        "VALUES ('receive', ?, 10, '2026-01-01T08:00:00Z')",
+        (beta_lot,),
+    )
+    conn.commit()
+    result = billing_extras_runs.billing_run(
+        conn, period_start="2026-01-01", period_end="2026-01-31", issue=True
+    )
+    outcomes = {o["customer_code"]: o for o in result["outcomes"]}
+    assert outcomes["ACME"]["outcome"] == "generated"
+    assert outcomes["ACME"]["invoice_status"] == "issued"
+    assert outcomes["BETA"]["outcome"] == "error"
+    assert result["counts"] == {"generated": 1, "error": 1}
+
+
+def test_billing_run_reversed_period_rejected(conn: sqlite3.Connection) -> None:
+    with pytest.raises(ValidationError, match="before period start"):
+        billing_extras_runs.billing_run(conn, period_start="2026-01-31", period_end="2026-01-01")
