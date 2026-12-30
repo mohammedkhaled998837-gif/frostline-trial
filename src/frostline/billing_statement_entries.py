@@ -13,6 +13,7 @@ from datetime import date
 from typing import Any
 
 from frostline.billing_completeness_schema import billing_completeness_present
+from frostline.billing_void_dates import CREDIT_NOTE_VOIDED_AT_SQL, INVOICE_VOIDED_AT_SQL
 from frostline.timeutil import format_date
 
 
@@ -29,10 +30,42 @@ def _invoice_entries(
             "balance_effect_cents": int(row["total_cents"]),
         }
         for row in conn.execute(
-            "SELECT number, total_cents, substr(issued_at, 1, 10) AS day, due_at "
+            "SELECT number, total_cents, substr(issued_at, 1, 10) AS day, due_at "  # noqa: S608 - fixed void-date expression
             "FROM invoices WHERE customer_id = ? "
-            "AND status IN ('issued', 'overdue', 'paid') "
+            "AND (status IN ('issued', 'overdue', 'paid') "
+            f"OR (status = 'void' AND ({INVOICE_VOIDED_AT_SQL}) IS NOT NULL)) "
+            "AND issued_at != '' "
             "AND substr(issued_at, 1, 10) BETWEEN ? AND ? ORDER BY day, number",
+            (customer_id, format_date(start), format_date(end)),
+        )
+    ]
+
+
+def _void_entries(
+    conn: sqlite3.Connection, customer_id: int, start: date, end: date
+) -> list[dict[str, Any]]:
+    """Invoice void reversals in the month the void happened.
+
+    The invoice itself stays in its issue month (see
+    ``_invoice_entries``), so a voided invoice shows as two lines
+    and rerunning an old statement never rewrites that month.
+    """
+    return [
+        {
+            "date": str(row["day"]),
+            "kind": "invoice_void",
+            "reference": str(row["number"]),
+            "description": f"Invoice {row['number']} voided",
+            "amount_cents": -int(row["total_cents"]),
+            "balance_effect_cents": -int(row["total_cents"]),
+        }
+        for row in conn.execute(
+            "SELECT invoices.number, invoices.total_cents, "  # noqa: S608 - fixed void-date expression
+            f"substr(({INVOICE_VOIDED_AT_SQL}), 1, 10) AS day "
+            "FROM invoices WHERE invoices.customer_id = ? "
+            "AND invoices.status = 'void' AND invoices.issued_at != '' "
+            f"AND substr(({INVOICE_VOIDED_AT_SQL}), 1, 10) BETWEEN ? AND ? "
+            "ORDER BY day, invoices.number",
             (customer_id, format_date(start), format_date(end)),
         )
     ]
@@ -99,7 +132,9 @@ def _credit_memo_entries(
         f"{snapshot_columns}"
         "FROM credit_notes JOIN invoices ON invoices.id = credit_notes.invoice_id "
         f"{snapshot_join}"
-        "WHERE credit_notes.customer_id = ? AND credit_notes.status != 'void' "
+        "WHERE credit_notes.customer_id = ? "
+        "AND (credit_notes.status != 'void' "
+        f"OR ({CREDIT_NOTE_VOIDED_AT_SQL}) IS NOT NULL) "
         "AND substr(credit_notes.issued_at, 1, 10) BETWEEN ? AND ? "
         "ORDER BY day, credit_notes.number",
         (customer_id, format_date(start), format_date(end)),
@@ -138,6 +173,27 @@ def _credit_memo_entries(
             "WHERE credit_notes.customer_id = ? AND credit_notes.status != 'void' "
             "AND substr(credit_refunds.refunded_at, 1, 10) BETWEEN ? AND ? "
             "ORDER BY day, credit_refunds.id",
+            (customer_id, format_date(start), format_date(end)),
+        )
+    )
+    # A voided note stays in its issue month above and reverses
+    # here in its void month, like a voided invoice.
+    entries.extend(
+        {
+            "date": str(row["day"]),
+            "kind": "credit_note_void",
+            "reference": str(row["number"]),
+            "description": f"Credit note {row['number']} voided",
+            "amount_cents": int(row["amount_cents"]),
+            "balance_effect_cents": 0,
+        }
+        for row in conn.execute(
+            "SELECT credit_notes.number, credit_notes.amount_cents, "  # noqa: S608 - fixed void-date expression
+            f"substr(({CREDIT_NOTE_VOIDED_AT_SQL}), 1, 10) AS day "
+            "FROM credit_notes WHERE credit_notes.customer_id = ? "
+            "AND credit_notes.status = 'void' "
+            f"AND substr(({CREDIT_NOTE_VOIDED_AT_SQL}), 1, 10) BETWEEN ? AND ? "
+            "ORDER BY day, credit_notes.number",
             (customer_id, format_date(start), format_date(end)),
         )
     )

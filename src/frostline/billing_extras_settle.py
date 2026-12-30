@@ -13,6 +13,7 @@ import sqlite3
 from typing import Any
 
 from frostline import audit, billing_extras, db
+from frostline.billing_void_dates import void_moment
 from frostline.errors import StateError, ValidationError
 from frostline.money import format_money
 from frostline.timeutil import now_ts, require_not_future
@@ -106,12 +107,18 @@ def refund_credit(
 
 
 def void_credit_note(
-    conn: sqlite3.Connection, number: str, *, actor: str | None = None
+    conn: sqlite3.Connection,
+    number: str,
+    *,
+    voided_at: str | None = None,
+    actor: str | None = None,
 ) -> dict[str, Any]:
     """Void a credit note that has never been applied or refunded.
 
     Once any of the credit has moved, the note is part of the money
-    trail and stays; issue a correcting invoice instead.
+    trail and stays; issue a correcting invoice instead. The void
+    date is stamped on the note: revenue keeps the note in its
+    issue month and reverses it in the void month.
     """
     note = billing_extras.note_row(conn, number)
     if note["status"] == "void":
@@ -122,11 +129,18 @@ def void_credit_note(
             f"{format_money(int(note['applied_cents']))} applied and "
             f"{format_money(int(note['refunded_cents']))} refunded; it cannot be voided"
         )
+    voided_ts = void_moment(
+        voided_at,
+        issued_at=str(note["issued_at"]),
+        label="credit note",
+        number=str(note["number"]),
+    )
     with db.transaction(conn):
         claim = conn.execute(
-            "UPDATE credit_notes SET status = 'void' WHERE id = ? AND status != 'void' "
+            "UPDATE credit_notes SET status = 'void', voided_at = ? "
+            "WHERE id = ? AND status != 'void' "
             "AND applied_cents = 0 AND refunded_cents = 0",
-            (int(note["id"]),),
+            (voided_ts, int(note["id"])),
         )
         if claim.rowcount != 1:
             raise StateError(
@@ -138,6 +152,6 @@ def void_credit_note(
             action="credit_note.void",
             entity="credit_note",
             entity_id=str(note["number"]),
-            detail={"amount_cents": int(note["amount_cents"])},
+            detail={"amount_cents": int(note["amount_cents"]), "voided_at": voided_ts},
         )
     return billing_extras.get_credit_note(conn, str(note["number"]))

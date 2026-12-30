@@ -393,7 +393,12 @@ Adjustments are draft-only and tax is recomputed at the original
 rate. Issuing sets the due date from the customer's terms. Record
 payments as they arrive; partial payments are fine, overpayment is
 rejected with the exact balance (credit belongs on a future invoice
-as an adjustment). Voiding is blocked once any payment exists.
+as an adjustment). Voiding is blocked once any payment exists. A
+voided invoice stays in its issue month on the revenue report and
+the customer statement, with a reversing line in the void month,
+so a closed month never changes. Credit notes reverse revenue in
+their issue month the same way; they carry no net/tax split, so
+the full note amount reverses revenue and tax is not adjusted.
 
 ```bash
 frostline payment add INV-2026-0001 250.00 --method bank \

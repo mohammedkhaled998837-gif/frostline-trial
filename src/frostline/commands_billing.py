@@ -97,7 +97,9 @@ def _invoice_issue(args: argparse.Namespace) -> int:
 
 
 def _invoice_void(args: argparse.Namespace) -> int:
-    invoice = billing_invoices.void_invoice(args.conn, args.number, actor=args.actor)
+    invoice = billing_invoices.void_invoice(
+        args.conn, args.number, voided_at=args.at, actor=args.actor
+    )
     return _emit_invoice(args, invoice)
 
 

@@ -13,13 +13,16 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+from frostline.billing_void_dates import INVOICE_VOIDED_AT_SQL
 from frostline.money import format_money
 from frostline.tax_schema import require_tax_schema
 from frostline.timeutil import format_date
 from frostline.validation import require_code, require_period, where_clause
 
-# Drafts are not yet tax documents and void invoices never were;
-# paid and overdue invoices were issued and stay in the report.
+# Drafts are not yet tax documents. A dated void was issued, so it
+# stays in its issue period and reverses in its void period (older
+# voids take the date from their audit void line); a void with no
+# recorded date has no reversal period and stays excluded.
 ISSUED_STATUSES = ("issued", "paid", "overdue")
 
 
@@ -33,7 +36,9 @@ def tax_report(
     """Issued-invoice tax by jurisdiction and charge kind for a period.
 
     Period membership is the issue date: tax is recognized when the
-    invoice is issued, not over the service period it covers.
+    invoice is issued, not over the service period it covers, and a
+    void reverses it in the void period instead of restating the
+    issue period.
     ``rows`` group the snapshotted breakdown; ``unassigned_tax_cents``
     is tax on issued invoices priced at the rate-card rate, which
     has no jurisdiction split. With ``jurisdiction_code`` the rows
@@ -47,52 +52,72 @@ def tax_report(
         if jurisdiction_code is not None
         else None
     )
-    issued_where = (
-        "invoices.status IN ('issued', 'paid', 'overdue') "
-        "AND substr(invoices.issued_at, 1, 10) BETWEEN ? AND ?"
+    events = (
+        (
+            "(invoices.status IN ('issued', 'paid', 'overdue') "
+            f"OR (invoices.status = 'void' AND ({INVOICE_VOIDED_AT_SQL}) IS NOT NULL "
+            "AND invoices.issued_at != '')) "
+            "AND substr(invoices.issued_at, 1, 10) BETWEEN ? AND ?",
+            1,
+        ),
+        (
+            "invoices.status = 'void' AND invoices.issued_at != '' "
+            f"AND substr(({INVOICE_VOIDED_AT_SQL}), 1, 10) BETWEEN ? AND ?",
+            -1,
+        ),
     )
-    params: list[object] = [format_date(start), format_date(end)]
-    jurisdiction_clause = ""
-    if jurisdiction is not None:
-        jurisdiction_clause = "AND invoice_tax_lines.jurisdiction_code = ? "
-        params.append(jurisdiction)
-    rows = conn.execute(
-        "SELECT invoice_tax_lines.jurisdiction_code, "  # noqa: S608
-        "invoice_tax_lines.charge_kind, "
-        "COUNT(DISTINCT invoice_tax_lines.invoice_id) AS invoices, "
-        "SUM(invoice_tax_lines.taxable_cents) AS taxable_cents, "
-        "SUM(invoice_tax_lines.tax_cents) AS tax_cents "
-        "FROM invoice_tax_lines "
-        "JOIN invoices ON invoices.id = invoice_tax_lines.invoice_id "
-        f"WHERE {issued_where} {jurisdiction_clause}"
-        "GROUP BY invoice_tax_lines.jurisdiction_code, "
-        "invoice_tax_lines.charge_kind "
-        "ORDER BY invoice_tax_lines.jurisdiction_code, "
-        "invoice_tax_lines.charge_kind",
-        params,
-    ).fetchall()
+    merged: dict[tuple[str, str], dict[str, int]] = {}
+    unassigned_invoices = 0
+    unassigned_tax = 0
+    for where, sign in events:
+        params: list[object] = [format_date(start), format_date(end)]
+        jurisdiction_clause = ""
+        if jurisdiction is not None:
+            jurisdiction_clause = "AND invoice_tax_lines.jurisdiction_code = ? "
+            params.append(jurisdiction)
+        for row in conn.execute(
+            "SELECT invoice_tax_lines.jurisdiction_code, "  # noqa: S608
+            "invoice_tax_lines.charge_kind, "
+            "COUNT(DISTINCT invoice_tax_lines.invoice_id) AS invoices, "
+            "SUM(invoice_tax_lines.taxable_cents) AS taxable_cents, "
+            "SUM(invoice_tax_lines.tax_cents) AS tax_cents "
+            "FROM invoice_tax_lines "
+            "JOIN invoices ON invoices.id = invoice_tax_lines.invoice_id "
+            f"WHERE {where} {jurisdiction_clause}"
+            "GROUP BY invoice_tax_lines.jurisdiction_code, "
+            "invoice_tax_lines.charge_kind",
+            params,
+        ):
+            entry = merged.setdefault(
+                (str(row["jurisdiction_code"]), str(row["charge_kind"])),
+                {"invoices": 0, "taxable_cents": 0, "tax_cents": 0},
+            )
+            entry["invoices"] += sign * int(row["invoices"])
+            entry["taxable_cents"] += sign * int(row["taxable_cents"])
+            entry["tax_cents"] += sign * int(row["tax_cents"])
+        unassigned = conn.execute(
+            "SELECT COUNT(*) AS invoices, "  # noqa: S608
+            "COALESCE(SUM(invoices.tax_cents), 0) AS tax_cents "
+            f"FROM invoices WHERE {where} "
+            "AND NOT EXISTS (SELECT 1 FROM invoice_tax_lines "
+            "WHERE invoice_tax_lines.invoice_id = invoices.id)",
+            [format_date(start), format_date(end)],
+        ).fetchone()
+        unassigned_invoices += sign * int(unassigned["invoices"])
+        unassigned_tax += sign * int(unassigned["tax_cents"])
     report_rows: list[dict[str, Any]] = [
         {
-            "jurisdiction_code": str(row["jurisdiction_code"]),
-            "charge_kind": str(row["charge_kind"]),
-            "invoices": int(row["invoices"]),
-            "taxable_cents": int(row["taxable_cents"]),
-            "tax_cents": int(row["tax_cents"]),
-            "taxable_display": format_money(int(row["taxable_cents"])),
-            "tax_display": format_money(int(row["tax_cents"])),
+            "jurisdiction_code": jurisdiction_code,
+            "charge_kind": charge_kind,
+            "invoices": entry["invoices"],
+            "taxable_cents": entry["taxable_cents"],
+            "tax_cents": entry["tax_cents"],
+            "taxable_display": format_money(entry["taxable_cents"]),
+            "tax_display": format_money(entry["tax_cents"]),
         }
-        for row in rows
+        for (jurisdiction_code, charge_kind), entry in sorted(merged.items())
     ]
-    unassigned = conn.execute(
-        "SELECT COUNT(*) AS invoices, "  # noqa: S608
-        "COALESCE(SUM(invoices.tax_cents), 0) AS tax_cents "
-        f"FROM invoices WHERE {issued_where} "
-        "AND NOT EXISTS (SELECT 1 FROM invoice_tax_lines "
-        "WHERE invoice_tax_lines.invoice_id = invoices.id)",
-        [format_date(start), format_date(end)],
-    ).fetchone()
     breakdown_tax = sum(int(row["tax_cents"]) for row in report_rows)
-    unassigned_tax = int(unassigned["tax_cents"])
     total_tax = breakdown_tax + (0 if jurisdiction is not None else unassigned_tax)
     return {
         "period_start": format_date(start),
@@ -100,7 +125,7 @@ def tax_report(
         "jurisdiction_code": jurisdiction,
         "rows": report_rows,
         "breakdown_tax_cents": breakdown_tax,
-        "unassigned_invoices": int(unassigned["invoices"]),
+        "unassigned_invoices": unassigned_invoices,
         "unassigned_tax_cents": unassigned_tax,
         "unassigned_tax_display": format_money(unassigned_tax),
         "total_tax_cents": total_tax,

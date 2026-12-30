@@ -19,8 +19,68 @@ from frostline.validation import require_text
 _audit = audit.entity_recorder("invoice", "invoice")
 
 
+def _refloor_minimum(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+    """Re-derive the minimum top-up at the invoice's own floor.
+
+    The top-up is not a fixed charge: it is the gap between the
+    other lines and the minimum charge stored when the invoice was
+    generated. A correction that moves the other lines while they
+    stay below that floor changes the gap, not the floored subtotal
+    -- even when the other lines net negative, where dropping the
+    top-up would take the draft below zero -- and a correction that
+    lifts them past the floor removes the top-up. The floor never
+    re-reads today's rate card. Invoices
+    generated before the floor was stored infer it once from the
+    subtotal their existing top-up produced, then keep it.
+    """
+    invoice_id = int(row["id"])
+    minimum_lines = conn.execute(
+        "SELECT id FROM invoice_lines WHERE invoice_id = ? AND kind = 'minimum' ORDER BY id",
+        (invoice_id,),
+    ).fetchall()
+    raw = db.get_setting(conn, f"invoice:{row['number']}:min_charge_cents")
+    if raw.isdigit():
+        floor = int(raw)
+    elif minimum_lines:
+        floor = int(row["subtotal_cents"])
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (f"invoice:{row['number']}:min_charge_cents", str(floor)),
+        )
+    else:
+        return
+    excl_row = conn.execute(
+        "SELECT COALESCE(SUM(amount_cents), 0) AS subtotal FROM invoice_lines "
+        "WHERE invoice_id = ? AND kind != 'minimum'",
+        (invoice_id,),
+    ).fetchone()
+    excl = int(excl_row["subtotal"])
+    top_up = floor - excl if floor > 0 and excl < floor else 0
+    keep_id = -1
+    if top_up and minimum_lines:
+        keep_id = int(minimum_lines[0]["id"])
+        conn.execute("UPDATE invoice_lines SET amount_cents = ? WHERE id = ?", (top_up, keep_id))
+    elif top_up:
+        cursor = conn.execute(
+            "INSERT INTO invoice_lines (invoice_id, kind, description, qty_units, "
+            "unit_cents, amount_cents) VALUES (?, 'minimum', ?, 0, 0, ?)",
+            (
+                invoice_id,
+                f"Minimum charge top-up {row['period_start']} to {row['period_end']}",
+                top_up,
+            ),
+        )
+        keep_id = int(cursor.lastrowid or 0)
+    conn.execute(
+        "DELETE FROM invoice_lines WHERE invoice_id = ? AND kind = 'minimum' AND id != ?",
+        (invoice_id, keep_id),
+    )
+
+
 def _recompute_totals(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
     """Refresh subtotal/tax/total from lines; call inside a transaction."""
+    _refloor_minimum(conn, row)
     total_row = conn.execute(
         "SELECT COALESCE(SUM(amount_cents), 0) AS subtotal FROM invoice_lines WHERE invoice_id = ?",
         (int(row["id"]),),

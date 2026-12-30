@@ -103,6 +103,112 @@ def test_adjustment_recomputes_tax_at_original_rate(conn: sqlite3.Connection) ->
         )
 
 
+def test_adjustment_refloors_at_original_minimum(conn: sqlite3.Connection) -> None:
+    # One unit received at 100.00 under a 500.00 minimum and 10% tax:
+    # subtotal 500.00 (100.00 + 400.00 top-up), tax 50.00.
+    customer_id = seed_customer(conn)
+    lot_id = seed_lot(conn, customer_id)
+    seed_movement(conn, lot_id, "receive", 1, "2026-01-01")
+    make_card(
+        conn,
+        storage_cents_per_unit_day=0,
+        receiving_cents_per_unit=10000,
+        picking_cents_per_unit=0,
+        shipping_cents_per_order=0,
+        min_charge_cents=50000,
+        tax_rate_bps=1000,
+    )
+    invoice = billing_invoices.generate_invoice(
+        conn, customer_code="ACME", period_start="2026-01-01", period_end="2026-01-10"
+    )
+    assert invoice["subtotal_cents"] == 50000
+    assert invoice["tax_cents"] == 5000
+    # The minimum later rises to 900.00; corrections still floor at
+    # the original 500.00, so +10.00 of charges only shrinks the
+    # top-up to 390.00 and -60.00 only grows it to 450.00.
+    make_card(
+        conn,
+        name="February rise",
+        effective_from="2026-02-01",
+        storage_cents_per_unit_day=0,
+        receiving_cents_per_unit=10000,
+        picking_cents_per_unit=0,
+        shipping_cents_per_order=0,
+        min_charge_cents=90000,
+        tax_rate_bps=1000,
+    )
+    adjusted = billing_invoices.add_adjustment(
+        conn, invoice["number"], amount_cents=1000, description="Extra handling"
+    )
+    assert adjusted["subtotal_cents"] == 50000
+    assert adjusted["tax_cents"] == 5000
+    assert adjusted["total_cents"] == 55000
+    adjusted = billing_invoices.add_adjustment(
+        conn, invoice["number"], amount_cents=-6000, description="Qty correction"
+    )
+    assert adjusted["subtotal_cents"] == 50000
+    assert adjusted["total_cents"] == 55000
+    # Lifting the other lines past the floor removes the top-up:
+    # 50.00 + 460.00 = 510.00, tax 51.00, no minimum line left.
+    adjusted = billing_invoices.add_adjustment(
+        conn, invoice["number"], amount_cents=46000, description="More handling"
+    )
+    assert adjusted["subtotal_cents"] == 51000
+    assert adjusted["tax_cents"] == 5100
+    assert adjusted["total_cents"] == 56100
+    assert "minimum" not in [line["kind"] for line in adjusted["lines"]]
+
+
+def test_adjustment_refloors_when_other_lines_go_negative(
+    conn: sqlite3.Connection,
+) -> None:
+    # Hand numbers: one unit received at 0.00 under a 500.00 minimum
+    # and 10% tax, so the draft is the 500.00 top-up alone. Two
+    # +10.00 corrections shrink the top-up to 480.00 and the subtotal
+    # stays 500.00. A -50.00 correction then takes the other lines
+    # to -30.00 net; the top-up must grow to 530.00 and refloor the
+    # subtotal at 500.00 (tax 50.00, total 550.00), not drop away
+    # and leave -30.00 / -3.00 / -33.00. Crossing back above the
+    # floor with +600.00 (other lines 570.00) removes the top-up:
+    # subtotal 570.00, tax 57.00, total 627.00.
+    customer_id = seed_customer(conn)
+    lot_id = seed_lot(conn, customer_id)
+    seed_movement(conn, lot_id, "receive", 1, "2026-01-01")
+    make_card(
+        conn,
+        storage_cents_per_unit_day=0,
+        receiving_cents_per_unit=0,
+        picking_cents_per_unit=0,
+        shipping_cents_per_order=0,
+        min_charge_cents=50000,
+        tax_rate_bps=1000,
+    )
+    invoice = billing_invoices.generate_invoice(
+        conn, customer_code="ACME", period_start="2026-01-01", period_end="2026-01-10"
+    )
+    assert invoice["subtotal_cents"] == 50000
+    for amount in (1000, 1000):
+        adjusted = billing_invoices.add_adjustment(
+            conn, invoice["number"], amount_cents=amount, description="Extra handling"
+        )
+        assert adjusted["subtotal_cents"] == 50000
+    adjusted = billing_invoices.add_adjustment(
+        conn, invoice["number"], amount_cents=-5000, description="Qty correction"
+    )
+    assert adjusted["subtotal_cents"] == 50000
+    assert adjusted["tax_cents"] == 5000
+    assert adjusted["total_cents"] == 55000
+    minimum = [line for line in adjusted["lines"] if line["kind"] == "minimum"]
+    assert [line["amount_cents"] for line in minimum] == [53000]
+    adjusted = billing_invoices.add_adjustment(
+        conn, invoice["number"], amount_cents=60000, description="More handling"
+    )
+    assert adjusted["subtotal_cents"] == 57000
+    assert adjusted["tax_cents"] == 5700
+    assert adjusted["total_cents"] == 62700
+    assert "minimum" not in [line["kind"] for line in adjusted["lines"]]
+
+
 def test_issue_sets_due_date_from_terms(conn: sqlite3.Connection) -> None:
     invoice = january_invoice(conn)
     issued = billing_invoices.issue_invoice(conn, invoice["number"].lower(), issued_at="2026-02-01")
@@ -232,6 +338,18 @@ def test_customer_balance_and_credit_limit(conn: sqlite3.Connection) -> None:
     assert balance["open_invoices"] == 2
     assert balance["over_credit_limit"] is True
     assert [b["customer_code"] for b in billing_reports.balances(conn)] == ["ACME"]
+
+
+def test_balance_overdue_before_sweep_marks_it(conn: sqlite3.Connection) -> None:
+    # Past due by date but still stored as issued: the morning
+    # balance must show it overdue before the nightly sweep runs,
+    # and the same after. A not-yet-due invoice stays out.
+    issued_invoice(conn, "LATE", due="2020-01-01", total=10000, paid=2500)
+    issued_invoice(conn, "FINE", due="2999-01-01", total=4000)
+    assert billing_reports.customer_balance(conn, "LATE")["overdue_balance_cents"] == 7500
+    assert billing_reports.customer_balance(conn, "FINE")["overdue_balance_cents"] == 0
+    billing_reports.mark_overdue(conn, as_of="2020-01-02")
+    assert billing_reports.customer_balance(conn, "LATE")["overdue_balance_cents"] == 7500
 
 
 def test_aging_buckets(conn: sqlite3.Connection) -> None:

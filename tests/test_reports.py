@@ -113,6 +113,23 @@ def test_dashboard_summarizes_site(conn: sqlite3.Connection) -> None:
     assert result["overdue_total_cents"] == 5000
 
 
+def test_dashboard_overdue_before_sweep_marks_it(conn: sqlite3.Connection) -> None:
+    seed(conn)
+    conn.execute(
+        "INSERT INTO invoices (id, customer_id, number, status, issued_at, due_at, "
+        "subtotal_cents, tax_cents, total_cents, paid_cents, created_at) VALUES "
+        "(4, 1, 'INV4', 'issued', '2026-11-20T00:00:00Z', '2026-12-20', "
+        "4000, 0, 4000, 1000, '2026-11-20T00:00:00Z'), "
+        "(5, 1, 'INV5', 'issued', '2026-12-20T00:00:00Z', '2027-01-19', "
+        "9000, 0, 9000, 0, '2026-12-20T00:00:00Z')"
+    )
+    conn.commit()
+    # INV2 (marked overdue, 5000) plus INV4 (past due, unmarked,
+    # 3000 balance); INV5 is not due yet and stays out.
+    result = reports.dashboard(conn, today=TODAY)
+    assert result["overdue_total_cents"] == 8000
+
+
 def test_dashboard_empty_database(conn: sqlite3.Connection) -> None:
     result = reports.dashboard(conn, today=TODAY)
     assert result["occupancy_percent"] is None

@@ -193,6 +193,7 @@ def preview_charges_prorated(
         # A single blended rate only exists when every segment shares
         # one and no tax profile priced per kind.
         "tax_rate_bps": (tax_rates.pop() if len(tax_rates) == 1 and tax_profile is None else None),
+        "min_charge_cents": int(final_card["min_charge_cents"]),
         "tax_jurisdiction_code": tax_profile["jurisdiction_code"] if tax_profile else None,
         "tax_exempt": bool(tax_profile["exempt"]) if tax_profile else False,
         "tax_breakdown": tax_billing.merge_breakdown(tax_entries),

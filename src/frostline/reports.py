@@ -116,9 +116,15 @@ def dashboard(
         "SELECT COUNT(*) AS n, COALESCE(SUM(total_cents - paid_cents), 0) AS cents "
         "FROM invoices WHERE status IN ('issued', 'overdue')"
     ).fetchone()
+    # Overdue follows the due date, not the stored status alone: an
+    # issued invoice past due belongs in the morning total before
+    # the nightly sweep marks it, and stays there after it.
     overdue_cents = _scalar(
         conn,
-        "SELECT SUM(total_cents - paid_cents) FROM invoices WHERE status = 'overdue'",
+        "SELECT SUM(total_cents - paid_cents) FROM invoices "
+        "WHERE total_cents > paid_cents AND (status = 'overdue' "
+        "OR (status = 'issued' AND due_at != '' AND due_at < ?))",
+        (day.isoformat(),),
     )
 
     def count(sql: str, params: tuple[object, ...] = ()) -> int:

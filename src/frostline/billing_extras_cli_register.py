@@ -77,6 +77,7 @@ def _register_credit(subparsers: argparse._SubParsersAction) -> None:  # type: i
 
     void = _leaf(credit_sub, "void", "void an untouched credit note", _credit_void)
     void.add_argument("number", help="credit note number")
+    void.add_argument("--at", help="void timestamp or date (default now)")
 
     balance = _leaf(
         credit_sub, "balance", "customer position including unapplied credit", _credit_balance

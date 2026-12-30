@@ -155,6 +155,7 @@ def preview_charges(
             contract_pricing["tier_min_unit_days"] if contract_pricing else None
         ),
         "tax_rate_bps": assembly.tax_rate_bps,
+        "min_charge_cents": int(card["min_charge_cents"]),
         "tax_jurisdiction_code": (
             assembly.computed_tax["jurisdiction_code"] if assembly.computed_tax else None
         ),

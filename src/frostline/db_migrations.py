@@ -483,6 +483,15 @@ CREATE TABLE dunning_notices (
 CREATE INDEX idx_dunning_customer ON dunning_notices(customer_id, sent_at);
 """
 
+VOIDED_AT_DDL = """
+-- When a void happened, so revenue and statements can reverse a
+-- voided document in its void month instead of erasing it from
+-- its issue month. Rows voided before this column existed keep
+-- '' and take the date from their audit void line.
+ALTER TABLE invoices ADD COLUMN voided_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE credit_notes ADD COLUMN voided_at TEXT NOT NULL DEFAULT '';
+"""
+
 # Position in this tuple is the migration version; append only.
 _DDL: tuple[str, ...] = (
     MIGRATION_1,
@@ -564,6 +573,7 @@ _DDL: tuple[str, ...] = (
     SITEHOLD_DDL,
     RECEIVING_AUTHORIZATION_DDL,
     OPERATOR_POLICY_DDL,
+    VOIDED_AT_DDL,
 )
 
 MIGRATIONS: tuple[tuple[int, str], ...] = tuple(enumerate(_DDL, start=1))

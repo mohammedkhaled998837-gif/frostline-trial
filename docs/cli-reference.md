@@ -1314,7 +1314,7 @@ period.
 | `invoice list` | List invoices | `--customer`, `--status` (`draft`/`issued`/`paid`/`overdue`/`void`) | `frostline invoice list --status issued` |
 | `invoice show NUMBER` | Invoice with lines | — | `frostline invoice show INV-2026-0001` |
 | `invoice issue NUMBER` | Issue a draft; due date from customer terms | `--at` | `frostline invoice issue INV-2026-0001` |
-| `invoice void NUMBER` | Void an unpaid invoice | — | `frostline invoice void INV-2026-0002` |
+| `invoice void NUMBER` | Void an unpaid invoice; the reversal lands in the void period, not the issue period | `--at` void date (default now) | `frostline invoice void INV-2026-0002 --at 2026-04-15` |
 | `invoice adjust NUMBER AMOUNT` | Adjustment line on a draft (negative credits; tax recomputed) | `--description`* | `frostline invoice adjust INV-2026-0001 -12.50 --description "Goodwill credit"` |
 | `invoice overdue` | Issued invoices past due | `--as-of` | `frostline invoice overdue` |
 | `invoice overdue-sweep` | Mark past-due invoices overdue | `--as-of` | `frostline invoice overdue-sweep` |
@@ -1344,7 +1344,7 @@ without `--force`.
 | `credit show NUMBER` | One credit note in full, with applications and refunds | — | `frostline credit show CN-2026-0001` |
 | `credit apply NUMBER INVOICE` | Apply unapplied credit to an open invoice | `--amount` (default: as much as possible), `--at` | `frostline credit apply CN-2026-0001 INV-2026-0002` |
 | `credit refund NUMBER` | Refund unapplied credit in cash | `--amount` (default: all remaining), `--method` (`bank`/`card`/`cash`/`check`), `--reference`, `--at` | `frostline credit refund CN-2026-0001 --method bank --reference TXN-9902` |
-| `credit void NUMBER` | Void an untouched credit note | — | `frostline credit void CN-2026-0002` |
+| `credit void NUMBER` | Void an untouched credit note; the reversal lands in the void period, not the issue period | `--at` void date (default now) | `frostline credit void CN-2026-0002 --at 2026-04-15` |
 | `credit balance CUSTOMER` | Customer position: open invoices, unapplied credit, net owed | — | `frostline credit balance ACME` |
 | `credit aging` | Aging buckets net of unapplied credit | `--as-of` | `frostline credit aging` |
 

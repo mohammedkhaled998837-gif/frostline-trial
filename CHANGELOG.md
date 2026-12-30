@@ -3,6 +3,30 @@
 All notable changes to Frostline are documented here. The format
 follows Keep a Changelog, and versions follow Semantic Versioning.
 
+## [0.78.3] - 2026-12-31
+
+### Fixed
+
+- Voiding an invoice no longer erases it from its issue month:
+  revenue (amount, quantity, and tax) and customer statements keep
+  the invoice where it was issued and reverse it in the void
+  month, dated by the new `voided_at` stamp or, for older voids,
+  the audit void line.
+- Credit notes now reach the revenue report as a `credit_note`
+  line in their issue month, and voiding a note reverses it in
+  the void month. Credit notes carry no net/tax split, so the
+  full note amount reverses revenue and tax is not adjusted; the
+  report states this explicitly.
+- The tax report and statement pack follow the same rule: a void
+  reverses in its void period instead of restating the issue
+  period.
+- The dashboard overdue total and the customer-balance overdue
+  figure judge overdue by the due date, so they no longer read
+  zero in the morning before the overdue sweep has run.
+- Correcting a draft invoice re-derives its minimum-charge top-up
+  at the floor stored when the invoice was generated, instead of
+  keeping the frozen top-up or re-reading today's rate card.
+
 ## [0.78.2] - 2026-12-30
 
 ### Fixed

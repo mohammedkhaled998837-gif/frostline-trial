@@ -23,6 +23,7 @@ from datetime import date
 from typing import Any
 
 from frostline import billing
+from frostline.billing_void_dates import CREDIT_NOTE_VOIDED_AT_SQL, INVOICE_VOIDED_AT_SQL
 from frostline.money import format_cents, format_money
 from frostline.timeutil import format_date
 from frostline.validation import require_period
@@ -30,46 +31,57 @@ from frostline.validation import require_period
 
 def _opening_balance(conn: sqlite3.Connection, customer_id: int, start: date) -> int:
     """Receivables at period start: invoices issued before it, less
-    payments received before it. Drafts and voids never counted."""
+    payments received and voids made before it. A voided invoice
+    counts from its issue date until its void date, so an old
+    statement rerun later still shows that month as it stood."""
     row = conn.execute(
-        "SELECT "
-        "(SELECT COALESCE(SUM(total_cents), 0) FROM invoices "
-        " WHERE customer_id = ? AND status IN ('issued', 'overdue', 'paid') "
-        " AND substr(issued_at, 1, 10) < ?) "
+        "SELECT "  # noqa: S608 - fixed void-date expression
+        "(SELECT COALESCE(SUM(invoices.total_cents), 0) FROM invoices "
+        " WHERE invoices.customer_id = :customer_id "
+        " AND (invoices.status IN ('issued', 'overdue', 'paid') "
+        f" OR (invoices.status = 'void' AND ({INVOICE_VOIDED_AT_SQL}) IS NOT NULL)) "
+        " AND invoices.issued_at != '' "
+        " AND substr(invoices.issued_at, 1, 10) < :day) "
         "- (SELECT COALESCE(SUM(payments.amount_cents), 0) FROM payments "
         "   JOIN invoices ON invoices.id = payments.invoice_id "
-        "   WHERE invoices.customer_id = ? "
-        "   AND substr(payments.received_at, 1, 10) < ?) AS opening",
-        (customer_id, format_date(start), customer_id, format_date(start)),
+        "   WHERE invoices.customer_id = :customer_id "
+        "   AND substr(payments.received_at, 1, 10) < :day) "
+        "- (SELECT COALESCE(SUM(invoices.total_cents), 0) FROM invoices "
+        "   WHERE invoices.customer_id = :customer_id AND invoices.status = 'void' "
+        "   AND invoices.issued_at != '' "
+        f"   AND substr(({INVOICE_VOIDED_AT_SQL}), 1, 10) < :day) AS opening",
+        {"customer_id": customer_id, "day": format_date(start)},
     ).fetchone()
     return int(row["opening"])
 
 
 def _unapplied_credit_as_of(conn: sqlite3.Connection, customer_id: int, day: date) -> int:
-    """Unapplied credit at end of ``day``, from dated credit events."""
+    """Unapplied credit at end of ``day``, from dated credit events.
+
+    A note voided after ``day`` still counts as of ``day``; the
+    void removes it only from its void date onward.
+    """
     row = conn.execute(
-        "SELECT "
-        "(SELECT COALESCE(SUM(amount_cents), 0) FROM credit_notes "
-        " WHERE customer_id = ? AND status != 'void' "
-        " AND substr(issued_at, 1, 10) <= ?) "
+        "SELECT "  # noqa: S608 - fixed void-date expression
+        "(SELECT COALESCE(SUM(credit_notes.amount_cents), 0) FROM credit_notes "
+        " WHERE credit_notes.customer_id = :customer_id "
+        " AND (credit_notes.status != 'void' "
+        f" OR ({CREDIT_NOTE_VOIDED_AT_SQL}) IS NOT NULL) "
+        " AND substr(credit_notes.issued_at, 1, 10) <= :day) "
+        "- (SELECT COALESCE(SUM(credit_notes.amount_cents), 0) FROM credit_notes "
+        "   WHERE credit_notes.customer_id = :customer_id AND credit_notes.status = 'void' "
+        f"   AND substr(({CREDIT_NOTE_VOIDED_AT_SQL}), 1, 10) <= :day) "
         "- (SELECT COALESCE(SUM(credit_applications.amount_cents), 0) "
         "   FROM credit_applications JOIN credit_notes "
         "   ON credit_notes.id = credit_applications.credit_note_id "
-        "   WHERE credit_notes.customer_id = ? AND credit_notes.status != 'void' "
-        "   AND substr(credit_applications.applied_at, 1, 10) <= ?) "
+        "   WHERE credit_notes.customer_id = :customer_id AND credit_notes.status != 'void' "
+        "   AND substr(credit_applications.applied_at, 1, 10) <= :day) "
         "- (SELECT COALESCE(SUM(credit_refunds.amount_cents), 0) "
         "   FROM credit_refunds JOIN credit_notes "
         "   ON credit_notes.id = credit_refunds.credit_note_id "
-        "   WHERE credit_notes.customer_id = ? AND credit_notes.status != 'void' "
-        "   AND substr(credit_refunds.refunded_at, 1, 10) <= ?) AS unapplied",
-        (
-            customer_id,
-            format_date(day),
-            customer_id,
-            format_date(day),
-            customer_id,
-            format_date(day),
-        ),
+        "   WHERE credit_notes.customer_id = :customer_id AND credit_notes.status != 'void' "
+        "   AND substr(credit_refunds.refunded_at, 1, 10) <= :day) AS unapplied",
+        {"customer_id": customer_id, "day": format_date(day)},
     ).fetchone()
     return int(row["unapplied"])
 
@@ -93,15 +105,18 @@ def customer_statement(
     opening = _opening_balance(conn, customer_id, start)
     raw_entries = [
         *_invoice_entries(conn, customer_id, start, end),
+        *_void_entries(conn, customer_id, start, end),
         *_payment_entries(conn, customer_id, start, end),
         *_credit_memo_entries(conn, customer_id, start, end),
     ]
     kind_order = {
         "invoice": 0,
-        "credit_note": 1,
-        "payment": 2,
-        "credit_application": 2,
-        "credit_refund": 3,
+        "invoice_void": 1,
+        "credit_note": 2,
+        "credit_note_void": 2,
+        "payment": 3,
+        "credit_application": 3,
+        "credit_refund": 4,
     }
     raw_entries.sort(key=lambda e: (e["date"], kind_order[e["kind"]], e["reference"]))
     balance = opening
@@ -186,4 +201,5 @@ from frostline.billing_statement_entries import (  # noqa: E402
     _credit_memo_entries,
     _invoice_entries,
     _payment_entries,
+    _void_entries,
 )

@@ -112,7 +112,10 @@ def _credit_refund(args: argparse.Namespace) -> int:
 
 def _credit_void(args: argparse.Namespace) -> int:
     return _emit_note(
-        args, billing_extras_apply.void_credit_note(args.conn, args.number, actor=args.actor)
+        args,
+        billing_extras_apply.void_credit_note(
+            args.conn, args.number, voided_at=args.at, actor=args.actor
+        ),
     )
 
 

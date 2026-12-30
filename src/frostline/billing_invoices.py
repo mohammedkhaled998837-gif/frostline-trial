@@ -170,8 +170,6 @@ def generate_invoice(
         )
         require_billable_no_overlap(conn, customer, preview, force=force)
         settings = [("invoice:{number}:rate_card_id", str(preview["rate_card_id"]))]
-        if preview["tax_rate_bps"] is not None:
-            settings.append(("invoice:{number}:tax_rate_bps", str(preview["tax_rate_bps"])))
         number = persist_draft_invoice(
             conn,
             customer=customer,

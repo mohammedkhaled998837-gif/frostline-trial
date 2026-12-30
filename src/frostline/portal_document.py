@@ -14,6 +14,7 @@ from datetime import date
 from typing import Any
 
 from frostline import billing, billing_extras_statements
+from frostline.billing_void_dates import CREDIT_NOTE_VOIDED_AT_SQL, INVOICE_VOIDED_AT_SQL
 from frostline.catalog import require_customer
 from frostline.render import rows_to_dicts
 from frostline.sla_reports import evaluate_customer
@@ -36,10 +37,14 @@ def _invoices_issued(conn: Connection, customer_id: int, start: date, end: date)
     invoices = rows_to_dicts(
         list(
             conn.execute(
-                "SELECT id, number, status, period_start, period_end, issued_at, due_at, "
+                "SELECT id, number, status, period_start, period_end, issued_at, due_at, "  # noqa: S608 - fixed void-date expression
+                f"COALESCE(({INVOICE_VOIDED_AT_SQL}), '') AS voided_at, "
                 "subtotal_cents, tax_cents, total_cents, paid_cents, "
                 "total_cents - paid_cents AS balance_cents FROM invoices "
-                "WHERE customer_id = ? AND status IN ('issued', 'overdue', 'paid') "
+                "WHERE customer_id = ? "
+                "AND (status IN ('issued', 'overdue', 'paid') "
+                f"OR (status = 'void' AND ({INVOICE_VOIDED_AT_SQL}) IS NOT NULL "
+                "AND issued_at != '')) "
                 "AND substr(issued_at, 1, 10) BETWEEN ? AND ? ORDER BY issued_at, number",
                 (customer_id, format_date(start), format_date(end)),
             )
@@ -64,16 +69,18 @@ def _open_invoices(conn: Connection, customer_id: int, end: date) -> list[Record
     rows = rows_to_dicts(
         list(
             conn.execute(
-                "SELECT invoices.number, invoices.status, invoices.issued_at, "
+                "SELECT invoices.number, invoices.status, invoices.issued_at, "  # noqa: S608 - fixed void-date expression
                 "invoices.due_at, invoices.total_cents, "
                 "COALESCE((SELECT SUM(payments.amount_cents) FROM payments "
                 " WHERE payments.invoice_id = invoices.id "
                 " AND substr(payments.received_at, 1, 10) <= ?), 0) AS paid_as_of_cents "
                 "FROM invoices WHERE invoices.customer_id = ? "
-                "AND invoices.status IN ('issued', 'overdue', 'paid') "
+                "AND (invoices.status IN ('issued', 'overdue', 'paid') "
+                "OR (invoices.status = 'void' "
+                f"AND substr(({INVOICE_VOIDED_AT_SQL}), 1, 10) > ?)) "
                 "AND substr(invoices.issued_at, 1, 10) <= ? "
                 "ORDER BY invoices.due_at, invoices.number",
-                (format_date(end), customer_id, format_date(end)),
+                (format_date(end), customer_id, format_date(end), format_date(end)),
             )
         )
     )
@@ -92,12 +99,15 @@ def _credit_notes(conn: Connection, customer_id: int, start: date, end: date) ->
     rows = rows_to_dicts(
         list(
             conn.execute(
-                "SELECT credit_notes.number, invoices.number AS invoice_number, "
+                "SELECT credit_notes.number, invoices.number AS invoice_number, "  # noqa: S608 - fixed void-date expression
                 "credit_notes.status, credit_notes.amount_cents, "
                 "credit_notes.applied_cents, credit_notes.refunded_cents, "
-                "credit_notes.reason, credit_notes.issued_at "
+                "credit_notes.reason, credit_notes.issued_at, "
+                f"COALESCE(({CREDIT_NOTE_VOIDED_AT_SQL}), '') AS voided_at "
                 "FROM credit_notes JOIN invoices ON invoices.id = credit_notes.invoice_id "
-                "WHERE credit_notes.customer_id = ? AND credit_notes.status != 'void' "
+                "WHERE credit_notes.customer_id = ? "
+                "AND (credit_notes.status != 'void' "
+                f"OR ({CREDIT_NOTE_VOIDED_AT_SQL}) IS NOT NULL) "
                 "AND substr(credit_notes.issued_at, 1, 10) BETWEEN ? AND ? "
                 "ORDER BY credit_notes.issued_at, credit_notes.number",
                 (customer_id, format_date(start), format_date(end)),

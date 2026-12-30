@@ -23,6 +23,7 @@ from typing import Any
 from frostline import audit, billing, currency, db
 from frostline.billing_invoices import _invoice_row, _normalize_number, get_invoice
 from frostline.billing_rates import require_draft_issuable
+from frostline.billing_void_dates import void_moment
 from frostline.errors import StateError, ValidationError
 from frostline.money import format_money
 from frostline.render import row_to_dict
@@ -100,23 +101,47 @@ def issue_invoice(
 
 
 def void_invoice(
-    conn: sqlite3.Connection, number: str, *, actor: str | None = None
+    conn: sqlite3.Connection,
+    number: str,
+    *,
+    voided_at: str | None = None,
+    actor: str | None = None,
 ) -> dict[str, Any]:
     """Void an unpaid invoice. Paid invoices and part-paid invoices
-    stay: money already received needs a refund trail, not a void."""
+    stay: money already received needs a refund trail, not a void.
+
+    The void date is stamped on the invoice: revenue and statements
+    keep the invoice in its issue month and reverse it in the void
+    month, so voiding never rewrites a closed month.
+    """
     with db.transaction(conn):
         row = _invoice_row(conn, number)
         if row["status"] == "void":
             raise StateError(f"invoice {row['number']} is already void")
         if row["status"] == "paid":
             raise StateError(f"invoice {row['number']} is paid and cannot be voided")
+        voided_ts = void_moment(
+            voided_at,
+            issued_at=str(row["issued_at"] or ""),
+            label="invoice",
+            number=str(row["number"]),
+        )
         if int(row["paid_cents"]) > 0:
             raise StateError(
                 f"invoice {row['number']} has payments of "
                 f"{format_money(int(row['paid_cents']))}; refund them before voiding"
             )
-        conn.execute("UPDATE invoices SET status = 'void' WHERE id = ?", (int(row["id"]),))
-        _audit_invoice(conn, actor, "void", str(row["number"]), {"previous_status": row["status"]})
+        conn.execute(
+            "UPDATE invoices SET status = 'void', voided_at = ? WHERE id = ?",
+            (voided_ts, int(row["id"])),
+        )
+        _audit_invoice(
+            conn,
+            actor,
+            "void",
+            str(row["number"]),
+            {"previous_status": row["status"], "voided_at": voided_ts},
+        )
     return get_invoice(conn, str(row["number"]))
 
 

@@ -12,8 +12,12 @@ import pytest
 
 from frostline import (
     billing,
+    billing_extras,
+    billing_extras_apply,
     billing_extras_runs,
     billing_extras_statements,
+    billing_invoices,
+    billing_reports,
 )
 from frostline.errors import NotFoundError, StateError, ValidationError
 from helpers import seed_customer, seed_lot, seed_product
@@ -112,6 +116,79 @@ def test_statement_unapplied_credit_as_of_period_end(conn: sqlite3.Connection) -
     )
     assert early["unapplied_credit_cents"] == 0
     assert early["net_owed_cents"] == 10000
+
+
+def test_statement_and_revenue_keep_void_in_its_own_period(
+    conn: sqlite3.Connection,
+) -> None:
+    # Hand numbers: March invoices 1000 + 500 = 1500. In April a
+    # 200 credit corrects the first to 800 and the 500 invoice is
+    # voided, so April moves -200 and -500 and closes at 800, with
+    # April opening equal to March closing. March is not restated.
+    customer_id = seed_customer(conn, now=NOW)
+    seed_invoice(
+        conn,
+        customer_id,
+        "INV-MAR-A",
+        total_cents=100000,
+        issued_at="2026-03-31T09:00:00Z",
+        due_at="2026-04-30",
+        lines=[("Storage March", 100000)],
+    )
+    seed_invoice(
+        conn,
+        customer_id,
+        "INV-MAR-B",
+        total_cents=50000,
+        issued_at="2026-03-31T09:00:00Z",
+        due_at="2026-04-30",
+        lines=[("Handling March", 50000)],
+    )
+    note = billing_extras.issue_credit_note(
+        conn,
+        "INV-MAR-A",
+        reason="March correction",
+        amount_cents=20000,
+        issued_at="2026-04-15",
+    )
+    billing_extras_apply.apply_credit(
+        conn, note["number"], "INV-MAR-A", amount_cents=20000, applied_at="2026-04-15"
+    )
+    voided = billing_invoices.void_invoice(conn, "INV-MAR-B", voided_at="2026-04-15")
+    assert voided["voided_at"] == "2026-04-15T00:00:00Z"
+
+    march = billing_extras_statements.customer_statement(
+        conn, "ACME", period_start="2026-03-01", period_end="2026-03-31"
+    )
+    assert march["opening_balance_cents"] == 0
+    assert march["invoiced_cents"] == 150000
+    assert march["closing_balance_cents"] == 150000
+    april = billing_extras_statements.customer_statement(
+        conn, "ACME", period_start="2026-04-01", period_end="2026-04-30"
+    )
+    assert april["opening_balance_cents"] == march["closing_balance_cents"]
+    assert april["closing_balance_cents"] == 80000
+    assert april["net_owed_cents"] == 80000
+    assert sum(e["balance_effect_cents"] for e in april["entries"]) == -70000
+    void_entries = [e for e in april["entries"] if e["kind"] == "invoice_void"]
+    assert [(e["date"], e["reference"], e["amount_cents"]) for e in void_entries] == [
+        ("2026-04-15", "INV-MAR-B", -50000)
+    ]
+    may = billing_extras_statements.customer_statement(
+        conn, "ACME", period_start="2026-05-01", period_end="2026-05-31"
+    )
+    assert may["opening_balance_cents"] == april["closing_balance_cents"]
+
+    revenue = billing_reports.revenue_summary(conn, from_month="2026-03", to_month="2026-04")
+    # April also carries the 200.00 credit note as its own line.
+    assert {(row["month"], row["kind"], row["amount_cents"]) for row in revenue["rows"]} == {
+        ("2026-03", "storage", 150000),
+        ("2026-04", "storage", -50000),
+        ("2026-04", "credit_note", -20000),
+    }
+    assert billing_reports.customer_balance(conn, "ACME")["open_balance_cents"] == 80000
+    with pytest.raises(ValidationError, match="before it existed"):
+        billing_invoices.void_invoice(conn, "INV-MAR-A", voided_at="2026-03-30")
 
 
 def test_statement_period_validation_and_single_day(conn: sqlite3.Connection) -> None:

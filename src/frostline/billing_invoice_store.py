@@ -164,7 +164,15 @@ def persist_draft_invoice(
         # base-currency equivalent snapshots at issue time, so draft
         # adjustments never leave a stale equivalent behind.
         currency.persist_invoice_currency(conn, invoice_id=invoice_id, preview=preview)
-        for key, value in settings:
+        # The floor and tax rate that priced the draft are stored
+        # with it, so a later correction re-derives the minimum
+        # top-up and tax at the original terms, never today's card.
+        common = [
+            ("invoice:{number}:min_charge_cents", preview.get("min_charge_cents")),
+            ("invoice:{number}:tax_rate_bps", preview.get("tax_rate_bps")),
+        ]
+        stored = settings + [(key, str(value)) for key, value in common if value is not None]
+        for key, value in stored:
             conn.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",

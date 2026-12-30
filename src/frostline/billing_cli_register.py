@@ -105,6 +105,7 @@ def _register_invoice(subparsers: argparse._SubParsersAction) -> None:  # type: 
 
     void = _leaf(invoice_sub, "void", "void an unpaid invoice", _invoice_void)
     void.add_argument("number", help="invoice number")
+    void.add_argument("--at", help="void timestamp or date (default now)")
 
     adjust = _leaf(invoice_sub, "adjust", "add an adjustment line to a draft", _invoice_adjust)
     adjust.add_argument("number", help="invoice number")

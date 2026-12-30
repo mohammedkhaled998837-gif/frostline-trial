@@ -5,7 +5,9 @@ Balances count issued and overdue
 invoices as owed (drafts are shown separately, voids and paid
 invoices not at all). Aging buckets open balances by days past the
 due date. Revenue is recognized on issue, before tax, with tax
-reported alongside; see ``billing_invoices`` for the lifecycle.
+reported alongside, and a void or credit note reverses in the
+month it happens, so a closed month never changes; see
+``billing_invoices`` for the lifecycle.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from datetime import date
 from typing import Any
 
 from frostline import audit, billing, billing_invoices, db
+from frostline.billing_void_dates import CREDIT_NOTE_VOIDED_AT_SQL, INVOICE_VOIDED_AT_SQL
 from frostline.errors import ValidationError
 from frostline.money import format_money
 from frostline.timeutil import days_between, format_date, parse_date, today_utc
@@ -29,20 +32,27 @@ def _as_of(as_of: str | None) -> date:
 
 
 def customer_balance(conn: sqlite3.Connection, customer_code: str) -> dict[str, Any]:
-    """What a customer owes right now, against their credit limit."""
+    """What a customer owes right now, against their credit limit.
+
+    Overdue is judged by the due date, not by whether the nightly
+    sweep has already flipped the stored status: an issued invoice
+    past its due date is overdue this morning either way, exactly as
+    the overdue list and dunning already judge it.
+    """
     customer = billing.get_customer(conn, customer_code)
     row = conn.execute(
         "SELECT "
         "COALESCE(SUM(CASE WHEN status IN ('issued', 'overdue') "
         "THEN total_cents - paid_cents ELSE 0 END), 0) AS open_balance, "
         "COALESCE(SUM(CASE WHEN status = 'overdue' "
+        "OR (status = 'issued' AND due_at != '' AND due_at < ?) "
         "THEN total_cents - paid_cents ELSE 0 END), 0) AS overdue_balance, "
         "COALESCE(SUM(CASE WHEN status = 'draft' THEN total_cents ELSE 0 END), 0) "
         "AS draft_total, "
         "COALESCE(SUM(CASE WHEN status IN ('issued', 'overdue') THEN 1 ELSE 0 END), 0) "
         "AS open_invoices "
         "FROM invoices WHERE customer_id = ?",
-        (int(customer["id"]),),
+        (format_date(today_utc()), int(customer["id"])),
     ).fetchone()
     open_balance = int(row["open_balance"])
     credit_limit = int(customer["credit_limit_cents"])
@@ -129,29 +139,84 @@ def revenue_summary(
     from_month: str | None = None,
     to_month: str | None = None,
 ) -> dict[str, Any]:
-    """Issued revenue by month and charge kind, before tax."""
-    clauses = ["invoices.status IN ('issued', 'paid', 'overdue')", "invoices.issued_at != ''"]
-    params: list[object] = []
-    if from_month is not None:
-        clauses.append("substr(invoices.issued_at, 1, 7) >= ?")
-        params.append(_validate_month(from_month, field="from month"))
-    if to_month is not None:
-        clauses.append("substr(invoices.issued_at, 1, 7) <= ?")
-        params.append(_validate_month(to_month, field="to month"))
-    if from_month is not None and to_month is not None and from_month > to_month:
+    """Issued revenue by month and charge kind, before tax.
+
+    A document counts in the month it was issued and reverses in
+    the month it was voided, never by its status today: voiding an
+    invoice in January does not erase it from a closed December,
+    and the same holds for quantity and tax. A credit note reverses
+    revenue in its issue month as a ``credit_note`` line, and
+    voiding the note reverses that in the void month. Credit notes
+    carry no net/tax split, so the full note amount reverses
+    revenue and tax is not adjusted; the report states this in
+    ``credit_note_tax_note`` instead of guessing a split. A void
+    with no recorded date (no ``voided_at``, no audit void line)
+    cannot be placed in a month, so such a document stays out
+    entirely rather than inventing one.
+    """
+    first = _validate_month(from_month, field="from month") if from_month is not None else None
+    last = _validate_month(to_month, field="to month") if to_month is not None else None
+    if first is not None and last is not None and first > last:
         raise ValidationError(f"from month {from_month} is after to month {to_month}")
-    where = " AND ".join(clauses)
+
+    def month_filter(column: str) -> tuple[str, list[object]]:
+        clauses: list[str] = []
+        values: list[object] = []
+        if first is not None:
+            clauses.append(f"substr({column}, 1, 7) >= ?")
+            values.append(first)
+        if last is not None:
+            clauses.append(f"substr({column}, 1, 7) <= ?")
+            values.append(last)
+        return ((" AND " + " AND ".join(clauses)) if clauses else ""), values
+
+    issued_filter, issued_params = month_filter("invoices.issued_at")
+    invoice_void_filter, invoice_void_params = month_filter(f"({INVOICE_VOIDED_AT_SQL})")
+    credit_filter, credit_params = month_filter("credit_notes.issued_at")
+    credit_void_filter, credit_void_params = month_filter(f"({CREDIT_NOTE_VOIDED_AT_SQL})")
+    # An invoice counts on issue unless it is void with no void
+    # date; a dated void also reverses below. Drafts never count:
+    # they have no issue date.
+    counted = (
+        "(invoices.status IN ('issued', 'paid', 'overdue') "
+        f"OR (invoices.status = 'void' AND ({INVOICE_VOIDED_AT_SQL}) IS NOT NULL))"
+    )
     rows = conn.execute(
-        "SELECT substr(invoices.issued_at, 1, 7) AS month, invoice_lines.kind, "  # noqa: S608
-        "SUM(invoice_lines.amount_cents) AS amount_cents, "
-        "SUM(invoice_lines.qty_units) AS qty_units "
+        "SELECT month, kind, SUM(amount_cents) AS amount_cents, "  # noqa: S608
+        "SUM(qty_units) AS qty_units FROM ("
+        "SELECT substr(invoices.issued_at, 1, 7) AS month, invoice_lines.kind, "
+        "invoice_lines.amount_cents, invoice_lines.qty_units "
         "FROM invoice_lines JOIN invoices ON invoices.id = invoice_lines.invoice_id "
-        f"WHERE {where} GROUP BY month, invoice_lines.kind ORDER BY month, kind",
-        params,
+        f"WHERE {counted} AND invoices.issued_at != ''{issued_filter} "
+        "UNION ALL "
+        f"SELECT substr(({INVOICE_VOIDED_AT_SQL}), 1, 7), invoice_lines.kind, "
+        "-invoice_lines.amount_cents, -invoice_lines.qty_units "
+        "FROM invoice_lines JOIN invoices ON invoices.id = invoice_lines.invoice_id "
+        "WHERE invoices.status = 'void' AND invoices.issued_at != '' "
+        f"AND ({INVOICE_VOIDED_AT_SQL}) IS NOT NULL{invoice_void_filter} "
+        "UNION ALL "
+        "SELECT substr(credit_notes.issued_at, 1, 7), 'credit_note', "
+        "-credit_notes.amount_cents, 0 "
+        "FROM credit_notes "
+        "WHERE (credit_notes.status != 'void' "
+        f"OR ({CREDIT_NOTE_VOIDED_AT_SQL}) IS NOT NULL){credit_filter} "
+        "UNION ALL "
+        f"SELECT substr(({CREDIT_NOTE_VOIDED_AT_SQL}), 1, 7), 'credit_note', "
+        "credit_notes.amount_cents, 0 "
+        "FROM credit_notes WHERE credit_notes.status = 'void' "
+        f"AND ({CREDIT_NOTE_VOIDED_AT_SQL}) IS NOT NULL{credit_void_filter}) "
+        "GROUP BY month, kind ORDER BY month, kind",
+        [*issued_params, *invoice_void_params, *credit_params, *credit_void_params],
     ).fetchall()
     tax_row = conn.execute(
-        f"SELECT COALESCE(SUM(tax_cents), 0) AS tax FROM invoices WHERE {where}",  # noqa: S608
-        params,
+        "SELECT COALESCE(SUM(tax), 0) AS tax FROM ("  # noqa: S608
+        "SELECT invoices.tax_cents AS tax FROM invoices "
+        f"WHERE {counted} AND invoices.issued_at != ''{issued_filter} "
+        "UNION ALL "
+        "SELECT -invoices.tax_cents FROM invoices "
+        "WHERE invoices.status = 'void' AND invoices.issued_at != '' "
+        f"AND ({INVOICE_VOIDED_AT_SQL}) IS NOT NULL{invoice_void_filter})",
+        [*issued_params, *invoice_void_params],
     ).fetchone()
     result_rows = []
     by_kind: dict[str, int] = {}
@@ -175,6 +240,10 @@ def revenue_summary(
         "total_display": format_money(total),
         "tax_cents": int(tax_row["tax"]),
         "tax_display": format_money(int(tax_row["tax"])),
+        "credit_note_tax_note": (
+            "Credit notes carry no net/tax split; the full note amount "
+            "reverses revenue in its issue month and tax is not adjusted."
+        ),
     }
 
 
