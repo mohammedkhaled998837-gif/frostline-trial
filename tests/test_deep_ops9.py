@@ -10,13 +10,15 @@ from __future__ import annotations
 import random
 import sqlite3
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from frostline import chambers, permits, permits_reports, sites
 from frostline.errors import ConflictError, NotFoundError, StateError, ValidationError
 from frostline.permits_schema import apply_permits_schema
+
+UTC = timezone.utc
 
 START = "2026-01-05T08:00:00Z"
 END = "2026-01-05T16:00:00Z"

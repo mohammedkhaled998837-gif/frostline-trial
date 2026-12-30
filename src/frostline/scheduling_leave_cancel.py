@@ -10,7 +10,7 @@ stamp that shares it.
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 from frostline import audit
 from frostline import db as db_module
@@ -21,6 +21,9 @@ from frostline.scheduling_leave_requests import _require_leave, leave_record
 from frostline.scheduling_schema import require_scheduling_schema
 from frostline.timeutil import now_ts
 from frostline.validation import optional_text
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 __all__ = ["cancel_leave"]
 

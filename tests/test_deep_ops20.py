@@ -6,7 +6,7 @@ import json
 import random
 import sqlite3
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -14,6 +14,8 @@ import pytest
 from frostline import sitehours, sites
 from frostline.errors import DatabaseError, ValidationError
 from frostline.sitehours_schema import apply_sitehours_schema
+
+UTC = timezone.utc
 
 
 @pytest.fixture()

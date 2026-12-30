@@ -23,7 +23,7 @@ The rules that keep this safe to enable:
 * **Best effort.** Reporting must never break the command that
   failed: a short timeout, every transport error swallowed, and a
   boolean result the caller may ignore.
-* **Standard library only**, like the rest of Frostline.
+* **Standard library only** in this module; no SDK dependency.
 
 Only ``http`` and ``https`` URLs are accepted; anything else is
 treated as misconfiguration and ignored rather than followed. URLs
@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import frostline
@@ -93,11 +93,21 @@ def report_error(
     send = transport if transport is not None else _urllib_transport
     delivered = False
     for sink in (_send_webhook, _send_sentry):
-        try:
-            delivered = sink(exc, context, env, send) or delivered
-        except Exception:  # reporting must never break the failed command
-            delivered = delivered or False
+        delivered = _try_sink(sink, exc, context, env, send) or delivered
     return delivered
+
+
+def _try_sink(
+    sink: Callable[[BaseException, Mapping[str, Any] | None, Mapping[str, str], Transport], bool],
+    exc: BaseException,
+    context: Mapping[str, Any] | None,
+    env: Mapping[str, str],
+    send: Transport,
+) -> bool:
+    try:
+        return sink(exc, context, env, send)
+    except Exception:  # reporting must never break the failed command
+        return False
 
 
 from frostline.error_tracking_common import (  # noqa: E402,F401

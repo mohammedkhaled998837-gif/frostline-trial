@@ -180,6 +180,13 @@ def evaluate(
     }
 
 
+def _stored_key(row: sqlite3.Row) -> str:
+    try:
+        return clean_key(str(row["key"]))
+    except ValidationError:
+        raise DatabaseError(f"corrupt feature flag key {row['key']!r}") from None
+
+
 def evaluate_all(
     conn: sqlite3.Connection,
     *,
@@ -189,12 +196,9 @@ def evaluate_all(
 ) -> list[dict[str, Any]]:
     """Every flag judged for one subject, by key."""
     require_flags_schema(conn)
-    keys = []
-    for row in fetch_all(conn, "SELECT key FROM feature_flags ORDER BY key"):
-        try:
-            keys.append(clean_key(str(row["key"])))
-        except ValidationError:
-            raise DatabaseError(f"corrupt feature flag key {row['key']!r}") from None
+    keys = [
+        _stored_key(row) for row in fetch_all(conn, "SELECT key FROM feature_flags ORDER BY key")
+    ]
     return [
         evaluate(
             conn,

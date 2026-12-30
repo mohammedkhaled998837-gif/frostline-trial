@@ -10,7 +10,7 @@ closure gate that judges them lives in
 from __future__ import annotations
 
 import sqlite3
-from typing import Unpack
+from typing import TYPE_CHECKING
 
 from frostline import db as db_module
 from frostline.chambers_common import Record
@@ -37,6 +37,9 @@ from frostline.validation import (
     status_filter,
     where_clause,
 )
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 
 def add_action(

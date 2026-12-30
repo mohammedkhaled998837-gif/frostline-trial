@@ -33,7 +33,7 @@ from __future__ import annotations
 import contextlib
 import sqlite3
 from collections.abc import Iterator
-from typing import Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 from frostline import db as db_module
 from frostline.errors import ConflictError, StateError
@@ -61,6 +61,9 @@ from frostline.scheduling_swaps import (
     request_swap,
 )
 from frostline.timeutil import now_ts
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 __all__ = [
     "LEAVE_KINDS",

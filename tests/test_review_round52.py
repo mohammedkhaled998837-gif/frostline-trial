@@ -9,11 +9,13 @@ every other hold register.
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 from frostline import backup as backup_module
 from frostline import db as db_module
 from frostline import interchange, observability, sitehold, sites, transfer
+
+UTC = timezone.utc
 
 NOW = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
 

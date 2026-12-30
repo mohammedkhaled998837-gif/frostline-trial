@@ -7,7 +7,7 @@ import json
 import logging
 import sqlite3
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -22,6 +22,8 @@ from frostline.observability_metrics import (
     render_prometheus,
 )
 from frostline.timeutil import format_ts
+
+UTC = timezone.utc
 
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
 TS = format_ts(NOW)

@@ -15,7 +15,7 @@ import io
 import json
 import sqlite3
 from pathlib import Path
-from typing import Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 # Re-exported for the export modules, which present rows via here.
 from frostline.audit import entry_dict as _entry_dict
@@ -24,6 +24,9 @@ from frostline.errors import ConflictError, NotFoundError, ValidationError
 from frostline.timeutil import format_ts, utcnow
 from frostline.transfer_export import _safe_cell
 from frostline.validation import capped_limit, require_int_range, require_positive_int
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 __all__ = [
     "EXPORT_COLUMNS",

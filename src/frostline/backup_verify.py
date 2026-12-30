@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from frostline import db as db_module
+
+UTC = timezone.utc
 
 
 def _sha256(path: Path) -> str:

@@ -1,5 +1,4 @@
-"""Review replay fixes 3, 4, 5: buttons by state, duplicate
-payment reference, xlsx message."""
+"""Buttons by state, duplicate payment reference, xlsx message."""
 
 from __future__ import annotations
 

@@ -15,7 +15,7 @@ line writers return it; ``budgets`` re-exports the public names.
 from __future__ import annotations
 
 import sqlite3
-from typing import Unpack
+from typing import TYPE_CHECKING
 
 from frostline.budgets_common import (
     MAX_AMOUNT_CENTS,
@@ -28,6 +28,9 @@ from frostline.budgets_schema import require_budgets_schema
 from frostline.errors import NotFoundError
 from frostline.render import row_to_dict
 from frostline.validation import require_int_range
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 
 def _lines_for(conn: Connection, budget_id: int) -> list[Record]:

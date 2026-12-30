@@ -10,7 +10,7 @@ rescheduling a period the ledger already covers.
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from frostline import audit
@@ -26,6 +26,8 @@ from frostline.report_subscriptions_schedule import clean_send_time, next_due_af
 from frostline.report_subscriptions_schema import require_report_subscriptions_schema
 from frostline.timeutil import format_ts, parse_ts
 from frostline.validation import actor_name
+
+UTC = timezone.utc
 
 _audit = audit.entity_recorder("report_subscription", "report_subscription")
 

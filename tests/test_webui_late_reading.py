@@ -18,7 +18,7 @@ import re
 import sqlite3
 import threading
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -27,6 +27,8 @@ import pytest
 from frostline import db as db_module
 from frostline import webui
 from helpers import seed_chamber, seed_sensor
+
+UTC = timezone.utc
 
 
 @pytest.fixture()

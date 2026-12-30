@@ -9,7 +9,7 @@ clock-skew boundary for future timestamps.
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -18,6 +18,8 @@ import pytest
 
 from frostline import audit, audit_query
 from frostline.errors import ValidationError
+
+UTC = timezone.utc
 
 NOW = "2027-01-01T00:00:00Z"
 NOW_DT = datetime(2027, 1, 1, tzinfo=UTC)

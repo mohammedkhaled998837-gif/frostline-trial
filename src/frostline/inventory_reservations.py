@@ -12,7 +12,7 @@ point.
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, TypedDict, Unpack
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from frostline import db as db_module
 from frostline.errors import InsufficientStockError, StateError
@@ -26,6 +26,9 @@ from frostline.inventory_common import (
 )
 from frostline.timeutil import now_ts
 from frostline.validation import optional_text, require_positive_int
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 
 def _adjust_reservation(  # noqa: PLR0917 - positional mirror of the public pair

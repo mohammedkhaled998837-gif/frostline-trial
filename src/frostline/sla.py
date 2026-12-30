@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from frostline import audit
@@ -28,6 +28,8 @@ from frostline.render import row_to_dict
 from frostline.sla_schema import require_sla_schema
 from frostline.timeutil import format_date, format_ts, now_ts, parse_date
 from frostline.validation import capped_limit, optional_text, require_int_range
+
+UTC = timezone.utc
 
 Connection = sqlite3.Connection
 Record = dict[str, Any]

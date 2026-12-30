@@ -12,10 +12,12 @@ from __future__ import annotations
 import calendar
 import sqlite3
 from collections.abc import Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from frostline.errors import ValidationError
 from frostline.sql_identifiers import sql_identifier
+
+UTC = timezone.utc
 
 ISO_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 

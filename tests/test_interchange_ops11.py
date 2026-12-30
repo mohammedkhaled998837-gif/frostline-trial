@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 import sqlite3
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -13,6 +13,8 @@ from frostline import db as db_module
 from frostline import interchange, observability, transfer, webhooks
 from frostline.errors import ValidationError
 from frostline.webhooks_common import hash_secret, payload_bytes
+
+UTC = timezone.utc
 
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
 SECRET = "test-whsec-erpsecret1234567890"

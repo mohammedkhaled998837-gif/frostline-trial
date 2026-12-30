@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -29,6 +29,8 @@ from helpers import (
 )
 from test_billing_extras import seed_invoice
 from test_deep_interchange_observability import NOW
+
+UTC = timezone.utc
 
 # -- observability ------------------------------------------------------------
 

@@ -20,7 +20,7 @@ copying one file.
 
 A normal user runs the warehouse from the screen, not the command
 line. First day only, install Frostline on the warehouse machine
-(it needs Python 3.11 or newer; run this in the Frostline folder):
+(it needs Python 3.10 or newer; run this in the Frostline folder):
 
 ```bash
 pip install .
@@ -592,7 +592,9 @@ using the files in [`examples/workday/`](examples/workday/).
 
 ## Install
 
-Frostline needs Python 3.11 or newer and has no runtime dependencies.
+Frostline needs Python 3.10 or newer. On Windows it also installs
+tzdata, the time-zone database Windows does not ship; on other
+platforms it has no runtime dependencies.
 
 ```bash
 pip install .

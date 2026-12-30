@@ -7,10 +7,12 @@ doctor/health/CSV live in test_interchange_ops9_guards.py.
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 from frostline import db as db_module
 from frostline import interchange
+
+UTC = timezone.utc
 
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
 

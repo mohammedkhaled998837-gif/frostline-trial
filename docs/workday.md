@@ -33,7 +33,7 @@ error below comes back to it or to a blank cell.
 ## 0. Open the screen and check the building
 
 First day only, install Frostline on the warehouse machine (it
-needs Python 3.11 or newer; run this in the Frostline folder):
+needs Python 3.10 or newer; run this in the Frostline folder):
 
 ```bash
 pip install .

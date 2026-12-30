@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import sqlite3
 from functools import partial
-from typing import Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 from frostline import db as db_module
 from frostline.errors import ConflictError, StateError
@@ -51,6 +51,9 @@ from frostline.validation import (
     require_code,
     require_text,
 )
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 __all__ = [
     "OPEN_TRANSFER_STATUSES",

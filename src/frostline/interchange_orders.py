@@ -128,14 +128,22 @@ def _specs_from_json(text: str) -> tuple[list[dict[str, Any]], list[dict[str, st
     specs: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
     for index, raw in enumerate(raw_orders):
-        try:
-            specs.append(_order_spec(raw, index=index))
-        except ValidationError as exc:
-            reference = ""
-            if isinstance(raw, dict) and isinstance(raw.get("reference"), str):
-                reference = raw["reference"]
-            errors.append({"reference": reference or f"#{index}", "error": str(exc)})
+        spec, error = _spec_or_error(raw, index=index)
+        if spec is not None:
+            specs.append(spec)
+        if error is not None:
+            errors.append(error)
     return specs, errors
+
+
+def _spec_or_error(raw: Any, *, index: int) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
+    try:
+        return _order_spec(raw, index=index), None
+    except ValidationError as exc:
+        reference = ""
+        if isinstance(raw, dict) and isinstance(raw.get("reference"), str):
+            reference = raw["reference"]
+        return None, {"reference": reference or f"#{index}", "error": str(exc)}
 
 
 def _csv_row_values(row: dict[str, str], line_number: int) -> tuple[int, int, list[str]]:

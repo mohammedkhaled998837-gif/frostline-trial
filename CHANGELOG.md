@@ -3,7 +3,23 @@
 All notable changes to Frostline are documented here. The format
 follows Keep a Changelog, and versions follow Semantic Versioning.
 
-## [Unreleased]
+## [0.78.0] - 2026-12-30
+
+### Changed
+
+- Frostline now runs on Python 3.10, 3.11, and 3.12 (CI also
+  covers 3.13). On Windows, installation now pulls in tzdata, the
+  time-zone database Windows does not ship, so site time zones
+  resolve there; other platforms still need no runtime
+  dependencies.
+- SECURITY.md supported versions track the 0.78.x line, and a
+  version-consistency test keeps that table in step with the
+  package version.
+
+### Fixed
+
+- Every GitHub Actions step in the CI and release workflows is
+  pinned to a full commit hash with its version noted beside it.
 
 ## [0.77.1] - 2026-12-29
 

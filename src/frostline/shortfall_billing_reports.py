@@ -13,7 +13,7 @@ module at the 500-line cap; the public names are re-exported from
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 from frostline.billing_charge_links import Aging, BilledLinksKwargs, billed_charge_links
 from frostline.billing_rates import get_customer
@@ -23,6 +23,9 @@ from frostline.shortfall_billing import _charge_line, _settled_charges
 from frostline.shortfall_billing_schema import require_shortfall_billing_schema
 from frostline.timeutil import format_date, parse_date, today_utc
 from frostline.validation import require_date
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 
 def preview_shortfall_billing(

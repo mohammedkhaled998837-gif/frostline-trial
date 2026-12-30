@@ -6,7 +6,7 @@ import math
 import random
 import sqlite3
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -14,6 +14,8 @@ from frostline import jobs, templates
 from frostline.errors import NotFoundError, StateError, ValidationError
 from frostline.jobs_schema import apply_jobs_schema
 from frostline.templates_schema import apply_templates_schema
+
+UTC = timezone.utc
 
 T0 = "2026-12-26T00:00:00Z"
 

@@ -9,8 +9,8 @@ with the same care as the paperwork they replace.
 
 | Version | Supported |
 | --- | --- |
-| 0.75.x | Yes |
-| < 0.75 | No |
+| 0.78.x | Yes |
+| < 0.78 | No |
 
 Only the latest release line receives security fixes. Upgrading is
 a package install plus the automatic, numbered schema migrations
@@ -22,9 +22,9 @@ that run when the database is next opened; take a backup first
 Please report suspected vulnerabilities privately to the maintainer
 rather than in a public issue:
 
-- Email: security@example.org
+- Email: trial@example.invalid
 - Or contact the maintainer through
-  <https://example.org/frostline>
+  <https://github.com/trial-owner>
 
 Include the Frostline version (`frostline --version`), the command
 or input that triggers the problem, and what an attacker gains.

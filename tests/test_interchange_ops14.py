@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -15,6 +15,8 @@ from frostline import flags, interchange, observability, sessions, transfer
 from frostline.errors import ValidationError
 from frostline.timeutil import format_ts, now_ts, parse_ts
 from helpers import seed_customer
+
+UTC = timezone.utc
 
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
 ENTITIES = (

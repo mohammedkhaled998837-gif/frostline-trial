@@ -1,6 +1,6 @@
 """Receiving authorization numbers and opening-balance separation.
 
-Review fix 2: every receiving carries an authorization number and a
+Every receiving carries an authorization number and a
 duplicate is refused; opening balance stands on its own and is not
 charged receiving fees unless the operator chooses.
 """

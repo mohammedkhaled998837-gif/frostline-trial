@@ -11,7 +11,7 @@ request was filed.
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 from frostline import db as db_module
 from frostline.errors import ConflictError, StateError, ValidationError
@@ -31,6 +31,9 @@ from frostline.validation import (
     presented_capped,
     require_positive_int,
 )
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 REQUEST_STATUSES = ("pending", "approved", "rejected", "cancelled")
 

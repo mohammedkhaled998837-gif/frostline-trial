@@ -12,7 +12,7 @@ circle through the guards re-export.
 
 from __future__ import annotations
 
-from typing import Any, Required, TypedDict, Unpack
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from frostline.interchange_import_guard_primitives import (
     _existing_id,
@@ -22,6 +22,9 @@ from frostline.interchange_import_guard_primitives import (
     _timestamp,
 )
 from frostline.sql_identifiers import sql_identifier
+
+if TYPE_CHECKING:
+    from typing_extensions import Required, Unpack
 
 
 class _FieldWriteKwargs(TypedDict, total=False):

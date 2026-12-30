@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
-from typing import TypedDict, Unpack
+from typing import TYPE_CHECKING, TypedDict
 
 from frostline import db as db_module
 from frostline.chambers_common import Record
@@ -28,6 +28,9 @@ from frostline.risks_common import (
 from frostline.risks_schema import require_risks_schema
 from frostline.timeutil import now_ts
 from frostline.validation import optional_text, require_int_range, require_text
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 
 def _record_assessment(

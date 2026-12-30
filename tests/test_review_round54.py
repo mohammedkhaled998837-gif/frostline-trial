@@ -12,13 +12,15 @@ import copy
 import csv
 import io
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from frostline import db as db_module
 from frostline import interchange, sitehold, sites, transfer
 from frostline.errors import ValidationError
+
+UTC = timezone.utc
 
 
 def _seed(conn: sqlite3.Connection) -> None:

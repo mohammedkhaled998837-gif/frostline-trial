@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
-from typing import Any, TypedDict, Unpack
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from frostline.sql_identifiers import sql_identifier, sql_order_by
 from frostline.validation import (
@@ -19,6 +19,9 @@ from frostline.validation import (
     require_non_negative_int,
     require_positive_int,
 )
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 
 def require_limit(limit: int) -> int:

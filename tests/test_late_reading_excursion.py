@@ -1,4 +1,4 @@
-"""Review fix 3: a late out-of-band reading still raises an alert.
+"""A late out-of-band reading still raises an alert.
 
 However late the evidence arrives -- typed in backdated or loaded
 from a logger file -- a reading outside the chamber limits opens an

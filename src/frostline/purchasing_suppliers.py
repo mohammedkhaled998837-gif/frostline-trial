@@ -7,7 +7,7 @@ public names are re-exported there so callers keep one import.
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Unpack, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from frostline import audit
 from frostline.db import transaction
@@ -23,6 +23,9 @@ from frostline.validation import (
     require_int_range,
     require_text,
 )
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 SUPPLIER_STATUSES = ("active", "closed")
 

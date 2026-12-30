@@ -9,7 +9,7 @@ guarded status lifecycle live in
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, TypedDict, Unpack
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from frostline import db as db_module
 from frostline.errors import ConflictError, NotFoundError, StateError, ValidationError
@@ -22,6 +22,9 @@ from frostline.inventory_common import (
 )
 from frostline.timeutil import normalize_ts, now_ts, parse_date
 from frostline.validation import require_choice, require_code
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 
 def _clean_expiry(expiry_date: str) -> str:

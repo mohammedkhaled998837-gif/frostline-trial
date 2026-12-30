@@ -12,7 +12,7 @@ and listing are their first users; the update paths in
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 from frostline import audit
 from frostline import db as db_module
@@ -29,6 +29,9 @@ from frostline.validation import (
     require_non_negative_int,
     require_text,
 )
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 CUSTOMER_STATUSES = ("active", "suspended", "closed")
 _audit_customer = audit.entity_recorder("customer", "customer")

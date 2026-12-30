@@ -1,9 +1,9 @@
-"""Review replay: duplicate receiving file and late reading after newer good one."""
+"""Duplicate receiving file and late reading after newer good one."""
 
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -12,6 +12,8 @@ from frostline import billing, chambers_monitoring, transfer
 from frostline import db as db_module
 from frostline.errors import ConflictError
 from helpers import seed_chamber, seed_customer, seed_location, seed_product, seed_sensor
+
+UTC = timezone.utc
 
 
 @pytest.fixture()

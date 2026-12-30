@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 from frostline.audit_query import (
     AuditFilterKwargs,
@@ -12,6 +12,9 @@ from frostline.audit_query import (
     _grouped_counts,
 )
 from frostline.validation import where_clause
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 __all__ = ["summary_by_action"]
 

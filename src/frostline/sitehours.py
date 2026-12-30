@@ -22,7 +22,7 @@ answers the weekly pattern only.
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -47,6 +47,8 @@ from frostline.sitehours_schema import require_sitehours_schema
 from frostline.sites_common import require_site
 from frostline.timeutil import format_ts, now_ts, parse_ts, utcnow
 from frostline.validation import require_code, require_pagination
+
+UTC = timezone.utc
 
 _PROFILE_SELECT = "SELECT * FROM site_hours_profiles"
 _HOURS_SELECT = "SELECT * FROM site_opening_hours"

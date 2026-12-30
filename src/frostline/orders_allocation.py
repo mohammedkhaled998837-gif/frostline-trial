@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
-from typing import Any, TypedDict, Unpack
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from frostline import audit, db
 from frostline.credithold import refuse_if_on_credit_hold
@@ -23,6 +23,9 @@ from frostline.errors import ConflictError, InsufficientStockError, StateError
 from frostline.money import format_cents
 from frostline.orders_common import _lines, _order_row, _require_status, get_order
 from frostline.timeutil import now_ts, today_utc
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 _audit = audit.entity_recorder("order", "order")
 

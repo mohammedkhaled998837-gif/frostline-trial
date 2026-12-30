@@ -33,7 +33,7 @@ same transaction as the change it describes.
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
 
 from frostline import audit
@@ -71,6 +71,8 @@ from frostline.validation import (
     require_text,
 )
 from frostline.validation_query import presented_choice_page
+
+UTC = timezone.utc
 
 _audit = audit.entity_recorder("report_subscription", "report_subscription")
 

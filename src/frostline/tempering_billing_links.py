@@ -11,7 +11,7 @@ re-exports these names, so existing imports keep working.
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 from frostline import audit
 from frostline.billing_charge_links import (
@@ -24,6 +24,9 @@ from frostline.errors import ConflictError
 from frostline.tempering_billing_schema import require_tempering_billing_schema
 from frostline.timeutil import now_ts
 from frostline.validation import actor_name
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 
 def claim_tempering_jobs(

@@ -13,10 +13,12 @@ public names so callers have one import.
 from __future__ import annotations
 
 import calendar
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 from frostline.errors import ValidationError
 from frostline.validation import require_choice, require_int_range
+
+UTC = timezone.utc
 
 REPORT_KINDS: tuple[str, ...] = (
     "dashboard",

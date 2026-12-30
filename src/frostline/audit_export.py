@@ -23,7 +23,7 @@ import json
 import os
 import sqlite3
 from pathlib import Path
-from typing import Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 from frostline.audit_export_summary import summary_by_action
 from frostline.audit_query import (
@@ -39,6 +39,9 @@ from frostline.db import transaction
 from frostline.errors import ConflictError
 from frostline.timeutil import format_ts, utcnow
 from frostline.validation import capped_limit, where_clause
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 __all__ = ["export_chain", "summary_by_action", "verify_chain"]
 

@@ -14,7 +14,7 @@ until its paper is current again.
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 from frostline.db import transaction
 from frostline.errors import StateError
@@ -22,6 +22,9 @@ from frostline.onboarding import _audit_case, get_case
 from frostline.onboarding_common import SUBMIT_OK, document_rows, live_case
 from frostline.onboarding_schema import require_onboarding_schema
 from frostline.timeutil import now_ts
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 
 def submit_case(

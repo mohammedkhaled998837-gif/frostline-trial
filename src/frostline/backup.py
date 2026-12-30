@@ -18,7 +18,7 @@ import json
 import re
 import shutil
 import sqlite3
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,8 @@ from frostline import db as db_module
 from frostline.backup_doctor import doctor, parse_moment
 from frostline.errors import DatabaseError, ValidationError
 from frostline.timeutil import format_ts, now_ts, utcnow
+
+UTC = timezone.utc
 
 __all__ = [
     "create_backup",

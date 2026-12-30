@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -11,6 +11,8 @@ from cli_helpers import run, run_captured, run_json
 from frostline import db as db_module
 from frostline.maintenance_schema import apply_maintenance_schema
 from helpers import seed_chamber
+
+UTC = timezone.utc
 
 
 @pytest.fixture()

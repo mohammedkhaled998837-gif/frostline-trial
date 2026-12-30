@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -17,6 +17,8 @@ from frostline.errors import (
     ValidationError,
 )
 from frostline.report_subscriptions_schema import apply_report_subscriptions_schema
+
+UTC = timezone.utc
 
 # 2026-12-26 is a Saturday; 2026-12-28 the following Monday.
 SATURDAY = "2026-12-26T05:00:00Z"

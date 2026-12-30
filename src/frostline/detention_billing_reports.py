@@ -13,7 +13,7 @@ until an operator assigns it). Split from the core module at the
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Unpack
+from typing import TYPE_CHECKING, Any
 
 from frostline.billing_charge_links import Aging, BilledLinksKwargs, billed_charge_links
 from frostline.billing_rates import get_customer
@@ -22,6 +22,9 @@ from frostline.detention_billing_settled import _settled_rows, detention_charge_
 from frostline.money import format_money
 from frostline.timeutil import format_date, parse_date, today_utc
 from frostline.validation import require_date, require_period
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 
 def preview_detention_billing(

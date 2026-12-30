@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 import pytest
 
 from frostline import sitehours, sites
 from frostline.errors import DatabaseError, NotFoundError, ValidationError
 from frostline.sitehours_schema import apply_sitehours_schema
+
+UTC = timezone.utc
 
 
 @pytest.fixture()

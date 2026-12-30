@@ -4,12 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "frostline"
-version = "0.77.1"
+version = "0.78.0"
 description = "Cold-storage warehouse operations: chambers, temperature monitoring, FEFO inventory, receiving, orders, and billing."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 license = { text = "Proprietary" }
-authors = [{ name = "The maintainer" }]
+authors = [{ name = "Trial Author", email = "trial@example.invalid" }]
 keywords = [
     "cold-storage",
     "warehouse",
@@ -26,6 +26,7 @@ classifiers = [
     "Intended Audience :: Other Audience",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -33,7 +34,10 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Information Analysis",
     "Typing :: Typed",
 ]
-dependencies = []
+dependencies = [
+    # Windows ships no IANA time-zone database for zoneinfo.
+    "tzdata; platform_system == 'Windows'",
+]
 
 [project.optional-dependencies]
 dev = [
@@ -41,13 +45,17 @@ dev = [
     "pytest-cov>=5.0",
     "ruff>=0.6",
     "mypy>=1.11",
+    # tomllib backport for the version-consistency test on 3.10.
+    "tomli>=2.0; python_version < '3.11'",
+    # Unpack/Required annotations for mypy at python_version 3.10.
+    "typing-extensions>=4.12",
 ]
 
 [project.scripts]
 frostline = "frostline.cli:main"
 
 [project.urls]
-Homepage = "https://example.org/frostline"
+Homepage = "https://github.com/trial-owner"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/frostline"]
@@ -76,7 +84,7 @@ exclude_lines = [
 ]
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py310"
 line-length = 100
 src = ["src", "tests", "scripts"]
 
@@ -108,7 +116,7 @@ ignore = [
 quote-style = "double"
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.10"
 strict = true
 mypy_path = "src"
 files = "src/frostline"

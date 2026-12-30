@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -13,6 +13,8 @@ from frostline.timeutil import (
     parse_date,
     parse_ts,
 )
+
+UTC = timezone.utc
 
 
 def test_format_and_parse_round_trip() -> None:

@@ -11,12 +11,14 @@ table-absence skipping so older databases still report.
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from frostline import backup_doctor_holds, catalog, credithold
 from frostline import backup_doctor_ops as doctor_ops
 from frostline import observability_health_holds as health_holds
+
+UTC = timezone.utc
 
 NOW = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
 TODAY = "2026-12-28"

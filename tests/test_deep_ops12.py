@@ -12,7 +12,7 @@ from __future__ import annotations
 import random
 import sqlite3
 from collections.abc import Iterator
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -20,6 +20,8 @@ from frostline import report_subscriptions as subs
 from frostline.errors import StateError, ValidationError
 from frostline.report_subscriptions_schedule import clean_send_time
 from frostline.report_subscriptions_schema import apply_report_subscriptions_schema
+
+UTC = timezone.utc
 
 # 2026-12-26 is a Saturday, 2026-12-28 the following Monday,
 # 2027-01-01 a Friday, and 2028 is a leap year.
