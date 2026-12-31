@@ -29,8 +29,30 @@ from frostline.numbering import next_sequence_number
 from frostline.timeutil import now_ts, parse_date
 
 
+def _first_open_month(conn: sqlite3.Connection, customer_id: int, after: str) -> tuple[int, int]:
+    """The first month after ``after`` that no issued invoice covers.
+
+    A draft still takes the line, so only invoices that have left the
+    draft state close a month; void invoices close nothing.
+    """
+    covered = conn.execute(
+        "SELECT period_start, period_end FROM invoices WHERE customer_id = ? "
+        "AND status NOT IN ('draft', 'void') AND period_start != '' AND period_end > ?",
+        (customer_id, after),
+    ).fetchall()
+    year, month = int(after[:4]), int(after[5:7])
+    while True:
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+        start = f"{year:04d}-{month:02d}-01"
+        end = f"{year:04d}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}"
+        if not any(row["period_start"] <= end and row["period_end"] >= start for row in covered):
+            return year, month
+
+
 def settlement_guidance(
+    conn: sqlite3.Connection,
     *,
+    customer_id: int,
     customer_code: str,
     source_number: str,
     period_end: str,
@@ -40,15 +62,16 @@ def settlement_guidance(
 
     A paid invoice and its month keep their figures, so a correction
     in either direction lands as a dated settlement line on the
-    following month's invoice: generate that month's draft, add the
-    signed line to it, and issue it dated in that month. The amount
+    invoice of the first later month that has none issued: generate
+    that month's draft, add the signed line to it, and issue it dated
+    in that month. ``--choice settlement`` keeps the line outside that
+    month's own minimum charge. The amount
     is filled in when the refusal knows it (an adjust attempt) and
     left as a signed placeholder when it does not (void, re-billing
     an invoiced period). A credit note or refund for the same
     correction would count it twice, so the guidance says not to.
     """
-    year, month = int(period_end[:4]), int(period_end[5:7])
-    next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
+    next_year, next_month = _first_open_month(conn, customer_id, period_end)
     start = f"{next_year:04d}-{next_month:02d}-01"
     end = f"{next_year:04d}-{next_month:02d}-{calendar.monthrange(next_year, next_month)[1]:02d}"
     if amount_cents is None:
@@ -63,7 +86,8 @@ def settlement_guidance(
         f"`frostline invoice generate {customer_code} --start {start} --end {end}` "
         "(skip if that draft already exists), then "
         f"`frostline invoice adjust <next-invoice-number> {amount} "
-        f'--description "Settlement {start} for {source_number}"`{signed_note}, then '
+        f'--description "Settlement {start} for {source_number}" --choice settlement`'
+        f"{signed_note}, then "
         f"`frostline invoice issue <next-invoice-number> --at {end}` "
         f"so the settlement line is dated in {start[:7]}; "
         "do not also issue a credit note or refund for the same correction"
@@ -83,6 +107,8 @@ def settlement_guidance_for_invoice(
     ).fetchone()
     anchor = str(row["period_end"] or row["issued_at"] or row["created_at"])[:10]
     return settlement_guidance(
+        conn,
+        customer_id=int(row["customer_id"]),
         customer_code=str(customer["code"]) if customer is not None else "<customer-code>",
         source_number=str(row["number"]),
         period_end=anchor,
@@ -126,6 +152,8 @@ def require_billable_no_overlap(
         ).fetchone()
         if overlap is not None:
             guidance = settlement_guidance(
+                conn,
+                customer_id=int(customer["id"]),
                 customer_code=str(customer["code"]),
                 source_number=str(overlap["number"]),
                 period_end=str(overlap["period_end"]),

@@ -118,10 +118,11 @@ def _register_invoice(subparsers: argparse._SubParsersAction) -> None:  # type: 
     adjust.add_argument("--description", required=True, help="why this adjustment exists")
     adjust.add_argument(
         "--choice",
-        choices=["correction", "discount"],
+        choices=["correction", "discount", "settlement"],
         help="on a draft at its minimum charge floor, a negative amount must say "
         "whether it corrects a service charge (floor still applies) or is a "
-        "discount off the floored total",
+        "discount off the floored total; settlement corrects an invoice of another "
+        "month, up or down, outside this month's floor",
     )
 
     overdue = _leaf(invoice_sub, "overdue", "list invoices past due", _invoice_overdue)

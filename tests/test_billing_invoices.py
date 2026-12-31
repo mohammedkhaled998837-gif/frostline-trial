@@ -38,7 +38,7 @@ def settlement_guidance(amount: str) -> str:
         "`frostline invoice generate ACME --start 2026-02-01 --end 2026-02-28` "
         "(skip if that draft already exists), then "
         f"`frostline invoice adjust <next-invoice-number> {amount} "
-        '--description "Settlement 2026-02-01 for INV-2026-0001"`'
+        '--description "Settlement 2026-02-01 for INV-2026-0001" --choice settlement`'
         f"{signed_note}, then "
         "`frostline invoice issue <next-invoice-number> --at 2026-02-28` "
         "so the settlement line is dated in 2026-02; "

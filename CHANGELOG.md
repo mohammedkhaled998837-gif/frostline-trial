@@ -22,7 +22,11 @@ follows Keep a Changelog, and versions follow Semantic Versioning.
   a dated settlement line on the next invoice, with the full
   command to record it. A paid invoice is never told to void
   first; its month keeps its figures and the settlement line is
-  dated in the month it is recorded.
+  dated in the month it is recorded. The month named is the first
+  later one without an issued invoice, and the line carries
+  `--choice settlement`, which keeps it outside that month's
+  minimum charge: a 550.00 draft at its floor becomes 543.95 after
+  -5.50 for an earlier month and 557.70 after +7.00.
 
 ### Changed
 

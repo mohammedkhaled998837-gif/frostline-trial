@@ -20,12 +20,13 @@ from frostline.validation import require_text
 _audit = audit.entity_recorder("invoice", "invoice")
 
 
-def _discount_cents(conn: sqlite3.Connection, number: str) -> int:
-    """Total of discount lines on this invoice (negative or zero).
+def _outside_floor_cents(conn: sqlite3.Connection, number: str) -> int:
+    """Signed total of the lines that stand outside the minimum charge.
 
-    A discount comes off the floored total, so the floor derivation
-    must not count it among the service lines it tops up; the total
-    is kept beside the stored floor, keyed by invoice number.
+    A discount comes off the floored total and a settlement belongs
+    to another month, so the floor derivation must not count either
+    among the service lines it tops up; the total is kept beside the
+    stored floor, keyed by invoice number.
     """
     raw = db.get_setting(conn, f"invoice:{number}:discount_cents")
     try:
@@ -82,10 +83,10 @@ def _refloor_minimum(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
         "WHERE invoice_id = ? AND kind != 'minimum'",
         (invoice_id,),
     ).fetchone()
-    # Discount lines sit below the floor: exclude them from the
-    # service total the top-up is derived from, or the top-up would
-    # grow by the discount and swallow it.
-    excl = int(excl_row["subtotal"]) - _discount_cents(conn, str(row["number"]))
+    # Discount and settlement lines stand outside the floor: exclude
+    # them from the service total the top-up is derived from, or the
+    # top-up would move by their amount and swallow it.
+    excl = int(excl_row["subtotal"]) - _outside_floor_cents(conn, str(row["number"]))
     top_up = floor - excl if floor > 0 and excl < floor else 0
     keep_id = -1
     if top_up and minimum_lines:
@@ -152,16 +153,22 @@ def add_adjustment(
     with ``choice``: ``correction`` fixes a service charge, so the
     floor still applies and the total stays at the floored amount;
     ``discount`` takes money off the floored total itself.
+    ``settlement`` corrects an invoice of another month, in either
+    direction: it stands outside this month's floor, so the service
+    lines and the top-up stay as they are.
     """
     if isinstance(amount_cents, bool) or not isinstance(amount_cents, int) or amount_cents == 0:
         raise ValidationError(
             f"adjustment amount must be a non-zero number of cents, got {amount_cents!r}"
         )
-    if choice not in (None, "correction", "discount"):
-        raise ValidationError(f"adjustment choice must be correction or discount, got {choice!r}")
+    if choice not in (None, "correction", "discount", "settlement"):
+        raise ValidationError(
+            f"adjustment choice must be correction, discount or settlement, got {choice!r}"
+        )
     if choice == "discount" and amount_cents > 0:
         raise ValidationError(
-            "a discount must be a negative amount; use choice correction to charge more"
+            "a discount must be a negative amount; use choice correction to charge more, "
+            "or settlement if the amount belongs to another month"
         )
     text = require_text(description, field="adjustment description")
     with db.transaction(conn):
@@ -184,26 +191,27 @@ def add_adjustment(
                 "WHERE invoice_id = ? AND kind != 'minimum'",
                 (int(row["id"]),),
             ).fetchone()
-            service = int(excl_row["subtotal"]) - _discount_cents(conn, str(row["number"]))
+            service = int(excl_row["subtotal"]) - _outside_floor_cents(conn, str(row["number"]))
             if service + amount_cents < floor:
                 raise ValidationError(
                     f"invoice {row['number']} is held at its minimum charge floor of "
                     f"{format_money(floor)}; choose --choice correction if this fixes a "
                     "service charge (the floor still applies and the total stays at the "
-                    "floored amount) or --choice discount to take the amount off the "
-                    "floored total"
+                    "floored amount), --choice discount to take the amount off the "
+                    "floored total, or --choice settlement if it corrects an invoice of "
+                    "another month"
                 )
         conn.execute(
             "INSERT INTO invoice_lines (invoice_id, kind, description, qty_units, "
             "unit_cents, amount_cents) VALUES (?, 'adjustment', ?, 0, 0, ?)",
             (int(row["id"]), text, amount_cents),
         )
-        if choice == "discount":
-            total_discount = _discount_cents(conn, str(row["number"])) + amount_cents
+        if choice in ("discount", "settlement"):
+            outside = _outside_floor_cents(conn, str(row["number"])) + amount_cents
             conn.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (f"invoice:{row['number']}:discount_cents", str(total_discount)),
+                (f"invoice:{row['number']}:discount_cents", str(outside)),
             )
         _recompute_totals(conn, row)
         _audit(
@@ -227,6 +235,11 @@ def add_adjustment(
     elif choice == "discount" and floor:
         invoice["adjustment_note"] = (
             f"Discount applied below the minimum charge floor of {format_money(floor)}: "
+            f"the total is now {format_money(int(invoice['total_cents']))}."
+        )
+    elif choice == "settlement" and floor:
+        invoice["adjustment_note"] = (
+            f"Settlement applied outside the minimum charge floor of {format_money(floor)}: "
             f"the total is now {format_money(int(invoice['total_cents']))}."
         )
     return invoice
