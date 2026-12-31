@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+import desk_day
 from frostline import api_keys, interchange, observability, retention, transfer
 from frostline import backup as backup_module
 from frostline import db as db_module
@@ -27,7 +28,7 @@ def seed_ops13(conn: sqlite3.Connection) -> None:
         conn, "wms-sync", scopes=("write", "read"), valid_days=365, actor="ops"
     )
     PLAINTEXTS["wms-sync"] = sync["api_key"]
-    soon = format_ts(datetime.now(UTC) + timedelta(hours=1))
+    soon = format_ts(desk_day.now() + timedelta(hours=1))
     assert api_keys.verify_key(conn, sync["api_key"], scope="write", at=soon)["ok"] is True
     legacy = api_keys.create_key(conn, "legacy-edi", scopes=("admin",), actor="lee")
     PLAINTEXTS["legacy-edi"] = legacy["api_key"]

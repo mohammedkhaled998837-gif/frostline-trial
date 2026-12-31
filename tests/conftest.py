@@ -17,8 +17,28 @@ from datetime import date
 
 import pytest
 
+import desk_day
 from frostline import billing_invoice_store, billing_rates
 from frostline import db as db_module
+
+# Install before any test module is imported, so module-level dates
+# computed from the program clock (a future expiry, yesterday) are
+# desk-day dates too, whatever the real calendar says.
+desk_day.install()
+
+
+@pytest.fixture(autouse=True)
+def desk_clock() -> None:
+    """Every test starts at the beginning of the desk day.
+
+    The program's one time source, ``frostline.timeutil.utcnow``,
+    reads the desk clock (see ``desk_day``), which then ticks at
+    normal speed. Tests that pin their own clock for a guard (the
+    finished-period and future-rejection tests) override this with
+    their own timing, as before.
+    """
+    desk_day.install()
+    desk_day.reset()
 
 
 @pytest.fixture(autouse=True)

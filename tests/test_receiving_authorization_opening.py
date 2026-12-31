@@ -8,10 +8,10 @@ charged receiving fees unless the operator chooses.
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
 
 import pytest
 
+import desk_day
 from frostline import billing, inventory, transfer
 from frostline.errors import ConflictError, ValidationError
 from helpers import seed_chamber, seed_customer, seed_location, seed_product
@@ -33,7 +33,7 @@ def stock_qty(conn: sqlite3.Connection) -> int:
 
 
 def receiving_units(conn: sqlite3.Connection) -> int:
-    today = date.today().isoformat()
+    today = desk_day.today().isoformat()
     handling = billing.handling_quantities(
         conn, customer_code="ACME", period_start=today, period_end=today
     )

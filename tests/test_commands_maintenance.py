@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
 from pathlib import Path
 
 import pytest
 
+import desk_day
 from cli_helpers import run, run_captured, run_json
 from frostline import db as db_module
 from frostline.maintenance_schema import apply_maintenance_schema
@@ -145,7 +146,7 @@ def test_maintenance_flow_via_cli(db_path: str, capsys: pytest.CaptureFixture[st
     assert done["cost_cents"] == 12500  # type: ignore[index]
 
     plan_after = run_json(db_path, capsys, "maintenance", "plan", "show", "COMP-Q")
-    today = datetime.now(UTC).date()
+    today = desk_day.today()
     assert plan_after["last_done_on"] == today.isoformat()  # type: ignore[index]
     assert plan_after["next_due_on"] == (today + timedelta(days=90)).isoformat()  # type: ignore[index]
 

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
 from pathlib import Path
 
 import pytest
 
+import desk_day
 from frostline import billing, chambers_monitoring, transfer
 from frostline import db as db_module
 from frostline.errors import ConflictError
@@ -67,7 +68,7 @@ def test_opening_balance_no_receiving_fee(conn: sqlite3.Connection) -> None:
         authorization_number="OPEN-1",
     )
     assert result["applied"]
-    today = datetime.now(UTC).date().isoformat()
+    today = desk_day.today().isoformat()
     quantities = billing.handling_quantities(
         conn, customer_code="HARBOUR", period_start=today, period_end=today
     )
@@ -75,7 +76,7 @@ def test_opening_balance_no_receiving_fee(conn: sqlite3.Connection) -> None:
 
 
 def test_late_bad_reading_after_newer_good_opens_alert(conn: sqlite3.Connection) -> None:
-    base = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    base = desk_day.now().replace(minute=0, second=0, microsecond=0)
     good_at = base - timedelta(hours=1)
     late_at = base - timedelta(hours=3, minutes=30)
     fmt = "%Y-%m-%dT%H:%M:%SZ"

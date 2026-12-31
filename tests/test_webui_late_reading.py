@@ -24,6 +24,7 @@ from urllib.parse import urlencode
 
 import pytest
 
+import desk_day
 from frostline import db as db_module
 from frostline import webui
 from helpers import seed_chamber, seed_sensor
@@ -79,7 +80,7 @@ def test_late_out_of_band_reading_opens_alert_and_counts_in_proof(
     # Yesterday's readings, keyed in only now: an in-band reading,
     # then an hour later the room was at -10 C, well above the -18 C
     # ceiling. The warm reading is the sensor's latest known one.
-    base = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    base = desk_day.now().replace(minute=0, second=0, microsecond=0)
     in_band_at = base - timedelta(hours=26)
     warm_at = base - timedelta(hours=25)
 
