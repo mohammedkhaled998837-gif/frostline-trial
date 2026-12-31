@@ -3,8 +3,9 @@
 The tests seed fictional records around December 2026 (an expiry of
 2027-06-30, a contract ending 2026-12-31), so what "today" means
 inside a test must not depend on the calendar day the suite happens
-to run on. Every test starts at the beginning of 2026-12-31 UTC and
-the clock then ticks at its normal speed from there.
+to run on. Every test starts at noon on 2026-12-31 UTC, so a record
+stamped earlier that same day is never in the future, and the clock
+then ticks at its normal speed from there.
 
 ``install`` points the program's one time source,
 ``frostline.timeutil.utcnow``, at this clock. Everything else in the
@@ -24,7 +25,7 @@ from frostline import timeutil
 UTC = timezone.utc
 
 DESK_DAY = date(2026, 12, 31)
-START = datetime(2026, 12, 31, tzinfo=UTC)
+START = datetime(2026, 12, 31, 12, tzinfo=UTC)
 
 _state = {"offset": START - datetime.now(UTC)}
 
@@ -39,7 +40,7 @@ def today() -> date:
 
 
 def reset() -> None:
-    """Restart the desk clock at the beginning of the desk day."""
+    """Restart the desk clock at noon on the desk day."""
     _state["offset"] = START - datetime.now(UTC)
 
 
