@@ -20,7 +20,6 @@ from frostline.errors import (
     DatabaseError,
     NotFoundError,
     StateError,
-    ValidationError,
 )
 from frostline.tempering_billing_schema import (
     apply_tempering_billing_schema,
@@ -194,9 +193,9 @@ def test_generate_invoice_claims_job_once(conn: sqlite3.Connection, seeded: dict
     assert billed[0]["active"] is True
     assert tempering_billing.unbilled_tempering_jobs(conn)["job_count"] == 0
 
-    # Same period again: the job is billed and nothing else is
-    # billable, so generation refuses instead of doubling.
-    with pytest.raises(ValidationError, match="nothing billable"):
+    # Same period again: December already has its invoice, so
+    # generation refuses instead of doubling and names that invoice.
+    with pytest.raises(ConflictError, match=f"{invoice['number']} already covers"):
         billing_invoices.generate_invoice(conn, customer_code="ACME", **DECEMBER)
     # A later period does not re-price the December job.
     january = billing.preview_charges(
