@@ -15,7 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from frostline.errors import ValidationError
 
-_AMOUNT_RE = re.compile(r"^-?\$?\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?$|^-?\$?\d+(?:\.\d{1,2})?$")
+_AMOUNT_RE = re.compile(r"^[+-]?\$?\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?$|^[+-]?\$?\d+(?:\.\d{1,2})?$")
 
 
 def parse_cents(text: str, *, field: str = "amount") -> int:
@@ -30,7 +30,7 @@ def parse_cents(text: str, *, field: str = "amount") -> int:
     if not cleaned or not _AMOUNT_RE.match(cleaned):
         raise ValidationError(f"{field} must be a money amount like 12 or 12.50, got {text!r}")
     normalized = cleaned.replace("$", "").replace(",", "")
-    if len(normalized.lstrip("-").split(".")[0]) > 15:
+    if len(normalized.lstrip("+-").split(".")[0]) > 15:
         raise ValidationError(f"{field} is implausibly large: {text!r}")
     try:
         value = Decimal(normalized)

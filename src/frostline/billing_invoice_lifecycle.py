@@ -17,10 +17,12 @@ the next invoice as an adjustment line, where it stays visible.
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from typing import Any
 
 from frostline import audit, billing, currency, db
+from frostline.billing_invoice_store import settlement_guidance_for_invoice
 from frostline.billing_invoices import _invoice_row, _normalize_number, get_invoice
 from frostline.billing_rates import require_draft_issuable
 from frostline.billing_void_dates import void_moment
@@ -105,6 +107,7 @@ def void_invoice(
     number: str,
     *,
     voided_at: str | None = None,
+    confirm: bool = False,
     actor: str | None = None,
 ) -> dict[str, Any]:
     """Void an unpaid invoice. Paid invoices and part-paid invoices
@@ -112,14 +115,19 @@ def void_invoice(
 
     The void date is stamped on the invoice: revenue and statements
     keep the invoice in its issue month and reverse it in the void
-    month, so voiding never rewrites a closed month.
+    month. A void dated in a month before the current one lands in
+    that closed month, so it needs explicit confirmation naming the
+    month; without it nothing is recorded.
     """
     with db.transaction(conn):
         row = _invoice_row(conn, number)
         if row["status"] == "void":
             raise StateError(f"invoice {row['number']} is already void")
         if row["status"] == "paid":
-            raise StateError(f"invoice {row['number']} is paid and cannot be voided")
+            raise StateError(
+                f"invoice {row['number']} is paid and cannot be voided; "
+                f"{settlement_guidance_for_invoice(conn, row)}"
+            )
         voided_ts = void_moment(
             voided_at,
             issued_at=str(row["issued_at"] or ""),
@@ -129,7 +137,19 @@ def void_invoice(
         if int(row["paid_cents"]) > 0:
             raise StateError(
                 f"invoice {row['number']} has payments of "
-                f"{format_money(int(row['paid_cents']))}; refund them before voiding"
+                f"{format_money(int(row['paid_cents']))}; refund them before "
+                f"voiding, or {settlement_guidance_for_invoice(conn, row)}"
+            )
+        if not confirm and voided_ts[:7] < now_ts()[:7]:
+            month_name = calendar.month_name[int(voided_ts[5:7])]
+            raise ValidationError(
+                f"voiding invoice {row['number']} at {voided_ts[:10]} would "
+                f"record the void in {month_name} {voided_ts[:4]} "
+                f"({voided_ts[:7]}), a month that has already closed; "
+                f"nothing was recorded. Confirm {month_name} {voided_ts[:4]} "
+                "is the intended void month: pass confirm=True (CLI: --yes) "
+                "to proceed, or void without --at to record it in the "
+                "current month"
             )
         conn.execute(
             "UPDATE invoices SET status = 'void', voided_at = ? WHERE id = ?",

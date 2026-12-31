@@ -95,7 +95,7 @@ or a mitigation plan before any public disclosure.
 
 ## Dependency posture
 
-Frostline itself depends only on the Python 3.11+ standard
+Frostline itself depends only on the Python 3.10+ standard
 library. Development tools are pinned in `uv.lock` and mirrored in
 `requirements-dev.lock`; CI audits the mirrored pins with
 `pip-audit`, and Dependabot keeps both current. A vulnerability

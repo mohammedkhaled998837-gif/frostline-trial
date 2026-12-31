@@ -98,7 +98,7 @@ def _invoice_issue(args: argparse.Namespace) -> int:
 
 def _invoice_void(args: argparse.Namespace) -> int:
     invoice = billing_invoices.void_invoice(
-        args.conn, args.number, voided_at=args.at, actor=args.actor
+        args.conn, args.number, voided_at=args.at, confirm=args.yes, actor=args.actor
     )
     return _emit_invoice(args, invoice)
 
@@ -110,6 +110,7 @@ def _invoice_adjust(args: argparse.Namespace) -> int:
         amount_cents=parse_cents(args.amount, field="adjustment amount"),
         description=args.description,
         actor=args.actor,
+        choice=args.choice,
     )
     return _emit_invoice(args, invoice)
 

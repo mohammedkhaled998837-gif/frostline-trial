@@ -345,3 +345,66 @@ def test_void_and_error_paths(db_path: str, capsys: pytest.CaptureFixture[str]) 
     assert "rate_card.create" in actions
     assert "invoice.generate" in actions
     assert "invoice.void" in actions
+
+
+def test_void_in_closed_month_asks_for_confirmation(
+    db_path: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Hand figures: 100 units all January at 0.10/unit-day is
+    # 310.00 storage plus 50.00 receiving = 360.00, tax 36.00,
+    # total 396.00. Issued 1 Feb; the desk day is 31 Dec 2026, so
+    # a void dated 15 Nov 2026 lands in closed November 2026.
+    add_rate(db_path, capsys)
+    invoice = run_json(
+        db_path,
+        capsys,
+        "invoice",
+        "generate",
+        "ACME",
+        "--start",
+        "2026-01-01",
+        "--end",
+        "2026-01-31",
+    )
+    assert isinstance(invoice, dict)
+    assert invoice["total_cents"] == 39600
+    run_json(db_path, capsys, "invoice", "issue", invoice["number"], "--at", "2026-02-01")
+
+    code, _, err = run(db_path, capsys, "invoice", "void", invoice["number"], "--at", "2026-11-15")
+    assert code != 0
+    assert "November 2026 (2026-11)" in err
+    assert "nothing was recorded" in err
+    assert "--yes" in err
+
+    unchanged = run_json(db_path, capsys, "invoice", "show", invoice["number"])
+    assert isinstance(unchanged, dict)
+    assert unchanged["status"] == "issued"
+    assert unchanged["total_cents"] == 39600
+    assert unchanged["paid_cents"] == 0
+    assert not unchanged["voided_at"]
+    conn = sqlite3.connect(db_path)
+    void_audits = conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'invoice.void'"
+    ).fetchone()[0]
+    conn.close()
+    assert void_audits == 0
+
+    voided = run_json(
+        db_path, capsys, "invoice", "void", invoice["number"], "--at", "2026-11-15", "--yes"
+    )
+    assert isinstance(voided, dict)
+    assert voided["status"] == "void"
+    assert voided["voided_at"] == "2026-11-15T00:00:00Z"
+    november = run_json(
+        db_path,
+        capsys,
+        "invoice",
+        "revenue",
+        "--from-month",
+        "2026-11",
+        "--to-month",
+        "2026-11",
+    )
+    assert isinstance(november, dict)
+    assert november["total_cents"] == -36000
+    assert november["tax_cents"] == -3600

@@ -9,6 +9,6 @@ exact cents. Everything lives in a single SQLite database file, so a
 site can run it offline on one machine and back it up by copying a file.
 """
 
-__version__ = "0.78.3"
+__version__ = "0.78.4"
 
 __all__ = ["__version__"]

@@ -154,7 +154,7 @@ def test_statement_and_revenue_keep_void_in_its_own_period(
     billing_extras_apply.apply_credit(
         conn, note["number"], "INV-MAR-A", amount_cents=20000, applied_at="2026-04-15"
     )
-    voided = billing_invoices.void_invoice(conn, "INV-MAR-B", voided_at="2026-04-15")
+    voided = billing_invoices.void_invoice(conn, "INV-MAR-B", voided_at="2026-04-15", confirm=True)
     assert voided["voided_at"] == "2026-04-15T00:00:00Z"
 
     march = billing_extras_statements.customer_statement(

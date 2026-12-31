@@ -14,6 +14,7 @@ from frostline.money import Money, format_cents, format_money, parse_cents, pror
         ("1,250.00", 125000),
         ("0.01", 1),
         ("-3.25", -325),
+        ("+2.75", 275),
         (" 7 ", 700),
     ],
 )

@@ -3,6 +3,41 @@
 All notable changes to Frostline are documented here. The format
 follows Keep a Changelog, and versions follow Semantic Versioning.
 
+## [0.78.4] - 2026-12-31
+
+### Fixed
+
+- Adjusting a draft invoice at its minimum charge floor now asks
+  which kind of negative amount it is: `--choice discount` comes
+  off the floored total (a 550.00 draft less a 60.00 discount
+  totals 484.00 with tax), while `--choice correction` keeps the
+  floor in place and the total stays 550.00. A negative amount on
+  a floored draft without a stated choice is refused.
+- Voiding an invoice with a void date in a closed month now needs
+  explicit confirmation (`--yes` on the CLI, `confirm=True` in the
+  API), so a backdated void cannot land in a closed month by
+  accident.
+- Refusals to adjust or void a paid invoice, or to invoice a
+  period that is already invoiced, now name the correction route:
+  a dated settlement line on the next invoice, with the full
+  command to record it. A paid invoice is never told to void
+  first; its month keeps its figures and the settlement line is
+  dated in the month it is recorded.
+
+### Changed
+
+- Web screen paths are dispatched through route tables instead of
+  a chain of path checks, with the GET page methods in
+  `webui_route_pages`; the screens and their behaviour are
+  unchanged.
+- Three oversized modules were split at real seams
+  (`holidays_business_days`, `interchange_import_yard_coherence`,
+  and `interchange_snapshot_quality`, re-exported from their
+  original modules), so no source file is over the 500-line limit
+  and the checker's recorded over-limit list is empty.
+- SECURITY.md and CONTRIBUTING.md now state the Python 3.10+
+  floor the package actually requires.
+
 ## [0.78.3] - 2026-12-31
 
 ### Fixed

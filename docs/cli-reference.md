@@ -1314,8 +1314,8 @@ period.
 | `invoice list` | List invoices | `--customer`, `--status` (`draft`/`issued`/`paid`/`overdue`/`void`) | `frostline invoice list --status issued` |
 | `invoice show NUMBER` | Invoice with lines | — | `frostline invoice show INV-2026-0001` |
 | `invoice issue NUMBER` | Issue a draft; due date from customer terms | `--at` | `frostline invoice issue INV-2026-0001` |
-| `invoice void NUMBER` | Void an unpaid invoice; the reversal lands in the void period, not the issue period | `--at` void date (default now) | `frostline invoice void INV-2026-0002 --at 2026-04-15` |
-| `invoice adjust NUMBER AMOUNT` | Adjustment line on a draft (negative credits; tax recomputed) | `--description`* | `frostline invoice adjust INV-2026-0001 -12.50 --description "Goodwill credit"` |
+| `invoice void NUMBER` | Void an unpaid invoice; the reversal lands in the void period, not the issue period | `--at` void date (default now), `--yes` confirm a void dated in a closed month | `frostline invoice void INV-2026-0002 --at 2026-04-15 --yes` |
+| `invoice adjust NUMBER AMOUNT` | Adjustment line on a draft (negative credits; tax recomputed). On a draft at its minimum charge floor a negative amount must state `--choice correction` (floor still applies, total stays floored) or `--choice discount` (comes off the floored total) | `--description`*, `--choice correction\|discount` | `frostline invoice adjust INV-2026-0001 -60.00 --description "Loyalty discount" --choice discount` |
 | `invoice overdue` | Issued invoices past due | `--as-of` | `frostline invoice overdue` |
 | `invoice overdue-sweep` | Mark past-due invoices overdue | `--as-of` | `frostline invoice overdue-sweep` |
 | `invoice balance [CUSTOMER]` | Open balances (all customers if omitted) | — | `frostline invoice balance ACME` |

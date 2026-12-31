@@ -1,11 +1,12 @@
 """Shared cleaning and presentation for the holiday calendar.
 
-The service in :mod:`frostline.holidays` owns the mutations and the
-business-day arithmetic; the shapes every entry point must agree on
-live here once: how a name, note, or actor is cleaned before it is
-stored, when a recurring holiday occurs in a given year, how a
-stored row is judged and presented, and how a stamped holiday-shaped
-row is inserted. Presentation fails closed: a row whose stored name,
+The service in :mod:`frostline.holidays` owns the mutations and
+:mod:`frostline.holidays_business_days` the arithmetic; the shapes
+every entry point must agree on live here once: how a name, note, or
+actor is cleaned before it is stored, when a recurring holiday
+occurs in a given year, how a stored row is judged and presented,
+and how a stamped holiday-shaped row is inserted. Presentation
+fails closed: a row whose stored name,
 note, site, stamps, or actors are not in the canonical form the
 service writes raises a typed :class:`DatabaseError` instead of
 quietly presenting a holiday that its own identity lookup could

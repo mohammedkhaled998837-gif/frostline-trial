@@ -12,11 +12,38 @@ import sqlite3
 from typing import Any
 
 from frostline import audit, db, tax
+from frostline.billing_invoice_store import settlement_guidance_for_invoice
 from frostline.errors import StateError, ValidationError
 from frostline.money import format_money, tax_cents
 from frostline.validation import require_text
 
 _audit = audit.entity_recorder("invoice", "invoice")
+
+
+def _discount_cents(conn: sqlite3.Connection, number: str) -> int:
+    """Total of discount lines on this invoice (negative or zero).
+
+    A discount comes off the floored total, so the floor derivation
+    must not count it among the service lines it tops up; the total
+    is kept beside the stored floor, keyed by invoice number.
+    """
+    raw = db.get_setting(conn, f"invoice:{number}:discount_cents")
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _floor_cents(conn: sqlite3.Connection, row: sqlite3.Row) -> int | None:
+    """The invoice's stored minimum floor, inferred for legacy drafts."""
+    raw = db.get_setting(conn, f"invoice:{row['number']}:min_charge_cents")
+    if raw.isdigit():
+        return int(raw)
+    has_minimum = conn.execute(
+        "SELECT 1 FROM invoice_lines WHERE invoice_id = ? AND kind = 'minimum'",
+        (int(row["id"]),),
+    ).fetchone()
+    return int(row["subtotal_cents"]) if has_minimum else None
 
 
 def _refloor_minimum(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
@@ -55,7 +82,10 @@ def _refloor_minimum(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
         "WHERE invoice_id = ? AND kind != 'minimum'",
         (invoice_id,),
     ).fetchone()
-    excl = int(excl_row["subtotal"])
+    # Discount lines sit below the floor: exclude them from the
+    # service total the top-up is derived from, or the top-up would
+    # grow by the discount and swallow it.
+    excl = int(excl_row["subtotal"]) - _discount_cents(conn, str(row["number"]))
     top_up = floor - excl if floor > 0 and excl < floor else 0
     keep_id = -1
     if top_up and minimum_lines:
@@ -109,43 +139,97 @@ def add_adjustment(
     amount_cents: int,
     description: str,
     actor: str | None = None,
+    choice: str | None = None,
 ) -> dict[str, Any]:
     """Add a manual adjustment line to a draft invoice.
 
     Positive amounts charge more (a forklift fee, a damage claim);
     negative amounts credit the customer. The subtotal may reach zero
     but never below it: a net credit belongs on its own document.
+
+    On a draft held at its minimum charge floor, a negative amount
+    means one of two different things and the caller must say which
+    with ``choice``: ``correction`` fixes a service charge, so the
+    floor still applies and the total stays at the floored amount;
+    ``discount`` takes money off the floored total itself.
     """
     if isinstance(amount_cents, bool) or not isinstance(amount_cents, int) or amount_cents == 0:
         raise ValidationError(
             f"adjustment amount must be a non-zero number of cents, got {amount_cents!r}"
+        )
+    if choice not in (None, "correction", "discount"):
+        raise ValidationError(f"adjustment choice must be correction or discount, got {choice!r}")
+    if choice == "discount" and amount_cents > 0:
+        raise ValidationError(
+            "a discount must be a negative amount; use choice correction to charge more"
         )
     text = require_text(description, field="adjustment description")
     with db.transaction(conn):
         row = _invoice_row(conn, number)
         if row["status"] != "draft":
             raise StateError(
-                f"invoice {row['number']} is {row['status']}; only draft invoices can be adjusted"
+                f"invoice {row['number']} is {row['status']}; only draft invoices "
+                f"can be adjusted; "
+                f"{settlement_guidance_for_invoice(conn, row, amount_cents=amount_cents)}"
             )
         if int(row["subtotal_cents"]) + amount_cents < 0:
             raise ValidationError(
                 f"adjustment of {format_money(amount_cents)} would take invoice "
                 f"{row['number']} below zero (subtotal {format_money(int(row['subtotal_cents']))})"
             )
+        floor = _floor_cents(conn, row)
+        if amount_cents < 0 and choice is None and floor:
+            excl_row = conn.execute(
+                "SELECT COALESCE(SUM(amount_cents), 0) AS subtotal FROM invoice_lines "
+                "WHERE invoice_id = ? AND kind != 'minimum'",
+                (int(row["id"]),),
+            ).fetchone()
+            service = int(excl_row["subtotal"]) - _discount_cents(conn, str(row["number"]))
+            if service + amount_cents < floor:
+                raise ValidationError(
+                    f"invoice {row['number']} is held at its minimum charge floor of "
+                    f"{format_money(floor)}; choose --choice correction if this fixes a "
+                    "service charge (the floor still applies and the total stays at the "
+                    "floored amount) or --choice discount to take the amount off the "
+                    "floored total"
+                )
         conn.execute(
             "INSERT INTO invoice_lines (invoice_id, kind, description, qty_units, "
             "unit_cents, amount_cents) VALUES (?, 'adjustment', ?, 0, 0, ?)",
             (int(row["id"]), text, amount_cents),
         )
+        if choice == "discount":
+            total_discount = _discount_cents(conn, str(row["number"])) + amount_cents
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (f"invoice:{row['number']}:discount_cents", str(total_discount)),
+            )
         _recompute_totals(conn, row)
         _audit(
             conn,
             actor,
             "adjust",
             str(row["number"]),
-            {"amount_cents": amount_cents, "description": text},
+            {"amount_cents": amount_cents, "description": text, "choice": choice},
         )
-    return get_invoice(conn, str(row["number"]))
+    invoice = get_invoice(conn, str(row["number"]))
+    if (
+        choice == "correction"
+        and floor
+        and any(line["kind"] == "minimum" for line in invoice["lines"])
+    ):
+        invoice["adjustment_note"] = (
+            f"Correction applied: the minimum charge floor of {format_money(floor)} "
+            f"still applies, so the total stays {format_money(int(invoice['total_cents']))}. "
+            "To take money off the floored total instead, use --choice discount."
+        )
+    elif choice == "discount" and floor:
+        invoice["adjustment_note"] = (
+            f"Discount applied below the minimum charge floor of {format_money(floor)}: "
+            f"the total is now {format_money(int(invoice['total_cents']))}."
+        )
+    return invoice
 
 
 # Helpers from billing_invoices, imported last: that module

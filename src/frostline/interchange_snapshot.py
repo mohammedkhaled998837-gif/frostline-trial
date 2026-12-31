@@ -33,6 +33,7 @@ from frostline.interchange_snapshot_ops7 import (
     OPS8_ENTITY_TABLES,
     OPS8_SNAPSHOT_QUERIES,
 )
+from frostline.interchange_snapshot_quality import QUALITY_SNAPSHOT_QUERIES
 from frostline.render import row_to_dict
 from frostline.timeutil import now_ts
 
@@ -110,85 +111,7 @@ _SNAPSHOT_QUERIES: dict[str, str] = {
         "JOIN locations tl ON tl.id = ln.to_location_id "
         "ORDER BY t.reference, c.code, p.sku, lo.lot_code, fl.code, tl.code"
     ),
-    "quality_checklists": (
-        "SELECT code, name, description, status, created_at FROM quality_checklists ORDER BY code"
-    ),
-    "quality_checklist_items": (
-        "SELECT qc.code AS checklist_code, i.position, i.prompt, i.check_type, "
-        "i.min_milli, i.max_milli, i.unit, i.severity_on_fail, i.required, i.created_at "
-        "FROM quality_checklist_items i JOIN quality_checklists qc ON qc.id = i.checklist_id "
-        "ORDER BY qc.code, i.position"
-    ),
-    "quality_inspections": (
-        "SELECT qc.code AS checklist_code, COALESCE(ch.code, '') AS chamber_code, "
-        "qi.area, qi.scheduled_for, qi.status, qi.assigned_to, qi.started_at, "
-        "qi.completed_at, qi.completed_by, qi.result, qi.note, qi.created_at "
-        "FROM quality_inspections qi "
-        "JOIN quality_checklists qc ON qc.id = qi.checklist_id "
-        "LEFT JOIN chambers ch ON ch.id = qi.chamber_id "
-        "ORDER BY qc.code, qi.scheduled_for, qi.created_at"
-    ),
-    "quality_inspection_results": (
-        "SELECT qc.code AS inspection_checklist_code, "
-        "COALESCE(ich.code, '') AS inspection_chamber_code, "
-        "qi.area AS inspection_area, "
-        "qi.scheduled_for AS inspection_scheduled_for, "
-        "qi.created_at AS inspection_created_at, "
-        "i.position AS item_position, r.outcome, r.measured_milli, r.observed, "
-        "COALESCE(cu.code, '') AS customer_code, COALESCE(p.sku, '') AS sku, "
-        "COALESCE(lo.lot_code, '') AS lot_code, "
-        "COALESCE(es.code, '') AS excursion_sensor_code, "
-        "COALESCE(ex.started_at, '') AS excursion_started_at, "
-        "r.note, r.recorded_by, r.recorded_at "
-        "FROM quality_inspection_results r "
-        "JOIN quality_inspections qi ON qi.id = r.inspection_id "
-        "JOIN quality_checklists qc ON qc.id = qi.checklist_id "
-        "LEFT JOIN chambers ich ON ich.id = qi.chamber_id "
-        "JOIN quality_checklist_items i ON i.id = r.item_id "
-        "LEFT JOIN lots lo ON lo.id = r.lot_id "
-        "LEFT JOIN products p ON p.id = lo.product_id "
-        "LEFT JOIN customers cu ON cu.id = p.customer_id "
-        "LEFT JOIN excursions ex ON ex.id = r.excursion_id "
-        "LEFT JOIN sensors es ON es.id = ex.sensor_id "
-        "ORDER BY qc.code, qi.scheduled_for, qi.created_at, i.position"
-    ),
-    "quality_nonconformances": (
-        "SELECT n.number, n.source, "
-        "COALESCE(qc.code, '') AS inspection_checklist_code, "
-        "COALESCE(ich.code, '') AS inspection_chamber_code, "
-        "COALESCE(qi.area, '') AS inspection_area, "
-        "COALESCE(qi.scheduled_for, '') AS inspection_scheduled_for, "
-        "COALESCE(qi.created_at, '') AS inspection_created_at, "
-        "COALESCE(i.position, 0) AS result_item_position, "
-        "COALESCE(ch.code, '') AS chamber_code, "
-        "COALESCE(cu.code, '') AS customer_code, COALESCE(p.sku, '') AS sku, "
-        "COALESCE(lo.lot_code, '') AS lot_code, "
-        "COALESCE(es.code, '') AS excursion_sensor_code, "
-        "COALESCE(ex.started_at, '') AS excursion_started_at, "
-        "n.severity, n.status, n.title, n.description, n.raised_by, n.raised_at, "
-        "n.containment_note, n.closed_at, n.closed_by, n.closure_note, n.created_at "
-        "FROM quality_nonconformances n "
-        "LEFT JOIN quality_inspections qi ON qi.id = n.inspection_id "
-        "LEFT JOIN quality_checklists qc ON qc.id = qi.checklist_id "
-        "LEFT JOIN chambers ich ON ich.id = qi.chamber_id "
-        "LEFT JOIN quality_inspection_results r ON r.id = n.result_id "
-        "LEFT JOIN quality_checklist_items i ON i.id = r.item_id "
-        "LEFT JOIN chambers ch ON ch.id = n.chamber_id "
-        "LEFT JOIN lots lo ON lo.id = n.lot_id "
-        "LEFT JOIN products p ON p.id = lo.product_id "
-        "LEFT JOIN customers cu ON cu.id = p.customer_id "
-        "LEFT JOIN excursions ex ON ex.id = n.excursion_id "
-        "LEFT JOIN sensors es ON es.id = ex.sensor_id "
-        "ORDER BY n.number"
-    ),
-    "quality_corrective_actions": (
-        "SELECT n.number AS ncr_number, a.title, a.owner, a.due_date, a.status, "
-        "a.completed_at, a.completed_by, a.completion_note, a.verified_at, "
-        "a.verified_by, a.verification_note, a.created_at "
-        "FROM quality_corrective_actions a "
-        "JOIN quality_nonconformances n ON n.id = a.ncr_id "
-        "ORDER BY n.number, a.created_at, a.title"
-    ),
+    **QUALITY_SNAPSHOT_QUERIES,
     "maintenance_equipment": (
         "SELECT e.code, e.name, e.kind, COALESCE(ch.code, '') AS chamber_code, "
         "COALESCE(s.code, '') AS site_code, e.status, e.manufacturer, e.model, "

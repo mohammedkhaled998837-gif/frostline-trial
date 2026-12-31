@@ -35,12 +35,9 @@ db_migrations   numbered schema migrations (append-only)
   Source files are capped at 500 lines, enforced in CI by
   `scripts/check_file_sizes.py`. The migration registry
   (`db_migrations`) is the sole deliberate exception, since
-  migration order is its whole content. Three files are currently
-  over the cap and are recorded in the checker at their exact
-  sizes until they are split: `holidays`, `interchange_snapshot`,
-  and `interchange_import_yard_stays`. They are debt, not further
-  exceptions: they may not grow, their recorded sizes only
-  ratchet down, and no new file may join the list.
+  migration order is its whole content. No file is currently
+  over the cap; the checker's recorded list is empty and no
+  new file may join it.
 - **Core modules** hold the exactness guarantees: money in integer
   cents, temperatures in integer milli-degrees, timestamps in UTC,
   typed errors with stable exit codes.
@@ -100,7 +97,7 @@ db_migrations   numbered schema migrations (append-only)
 | Contacts | `contacts` (+ `contacts_common/schema`) — address book, ordered channels with a primary each, tags, literal search, archive |
 | Views | `views` (+ `views_common/schema`) — saved named list filters per owner and entity, shared visibility, one default each; applies nothing itself |
 | Units | `units` (+ `units_common/schema`) — exact rational unit factors per dimension, immutable definitions, retire/reactivate, standard seed |
-| Holidays | `holidays` (+ `holidays_common/schema`) — global and per-site holiday calendar, yearly recurrence, business-day arithmetic |
+| Holidays | `holidays` (+ `holidays_business_days/common/schema`) — global and per-site holiday calendar, yearly recurrence, business-day arithmetic |
 | FX history | `fxhistory` (+ `fxhistory_common/schema`) — published reference rates per ordered pair and date, exact decimals, nearest-prior lookup; reprices nothing |
 | Site hours | `sitehours` (+ `sitehours_schema`) — per-site IANA time zone and weekly opening windows, overnight shifts, open check with next flip; weekly pattern only |
 | Holiday packs | `holidaypack` (+ `holidaypack_schema`) — named published holiday lists held apart from the calendar, apply with skip/conflict reporting; never overwrites |

@@ -29,13 +29,9 @@ along with the gates CI enforces:
   re-export from the original module so the public API does not
   move; never compress lines to fit. The sole deliberate
   exception is `src/frostline/db_migrations.py`, the append-only
-  migration registry whose order is its whole content. Three
-  files are currently over the limit and are recorded in the
-  checker at their exact sizes until they are split:
-  `holidays.py`, `interchange_snapshot.py`, and
-  `interchange_import_yard_stays.py`. They are debt, not further
-  exceptions: they may not grow, their recorded sizes only
-  ratchet down, and no new file may join the list.
+  migration registry whose order is its whole content. No file
+  is currently over the limit; the checker's recorded list is
+  empty and no new file may join it.
 - **Formatting:** `ruff format` is part of the lint gate, not a
   matter of taste.
 
@@ -61,7 +57,7 @@ discussion first.
    `frostline/validation.py` helpers and raise typed errors from
    `frostline/errors.py` with messages an operator can act on.
 7. **No runtime dependencies.** Frostline runs offline on a stock
-   Python 3.11+ install. Development tools are the only extras, and
+   Python 3.10+ install. Development tools are the only extras, and
    optional integrations (such as the error-reporting webhook in
    `frostline/error_tracking.py`) are standard-library only,
    opt-in via environment variables, and redacted like the logs.

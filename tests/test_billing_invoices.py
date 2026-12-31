@@ -6,6 +6,7 @@ shared seeds in ``billing_helpers``.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
 import pytest
@@ -21,6 +22,29 @@ from billing_helpers import (
 )
 from frostline import billing_invoices, billing_reports
 from frostline.errors import ConflictError, NotFoundError, StateError, ValidationError
+
+
+def settlement_guidance(amount: str) -> str:
+    """Regex for the shared settlement-line guidance after the
+    January 2026 invoice: February's invoice, dated in February,
+    with the signed amount filled in or left as a placeholder."""
+    signed_note = (
+        " (signed: negative to credit, e.g. -5.50; positive to charge, e.g. +2.75)"
+        if amount == "<signed-amount>"
+        else ""
+    )
+    return re.escape(
+        "record the correction as a dated settlement line on the next invoice instead: "
+        "`frostline invoice generate ACME --start 2026-02-01 --end 2026-02-28` "
+        "(skip if that draft already exists), then "
+        f"`frostline invoice adjust <next-invoice-number> {amount} "
+        '--description "Settlement 2026-02-01 for INV-2026-0001"`'
+        f"{signed_note}, then "
+        "`frostline invoice issue <next-invoice-number> --at 2026-02-28` "
+        "so the settlement line is dated in 2026-02; "
+        "do not also issue a credit note or refund for the same correction"
+    )
+
 
 # -- invoices --------------------------------------------------------
 
@@ -97,10 +121,15 @@ def test_adjustment_recomputes_tax_at_original_rate(conn: sqlite3.Connection) ->
             conn, invoice["number"], amount_cents=0, description="Nothing"
         )
     billing_invoices.issue_invoice(conn, invoice["number"], issued_at="2026-02-01")
-    with pytest.raises(StateError, match="only draft"):
+    with pytest.raises(
+        StateError, match=f"only draft invoices can be adjusted; {settlement_guidance('+1.00')}"
+    ):
         billing_invoices.add_adjustment(
             conn, invoice["number"], amount_cents=100, description="Late fee"
         )
+    unchanged = billing_invoices.get_invoice(conn, invoice["number"])
+    assert unchanged["status"] == "issued"
+    assert unchanged["total_cents"] == 31240
 
 
 def test_adjustment_refloors_at_original_minimum(conn: sqlite3.Connection) -> None:
@@ -144,7 +173,11 @@ def test_adjustment_refloors_at_original_minimum(conn: sqlite3.Connection) -> No
     assert adjusted["tax_cents"] == 5000
     assert adjusted["total_cents"] == 55000
     adjusted = billing_invoices.add_adjustment(
-        conn, invoice["number"], amount_cents=-6000, description="Qty correction"
+        conn,
+        invoice["number"],
+        amount_cents=-6000,
+        description="Qty correction",
+        choice="correction",
     )
     assert adjusted["subtotal_cents"] == 50000
     assert adjusted["total_cents"] == 55000
@@ -193,7 +226,11 @@ def test_adjustment_refloors_when_other_lines_go_negative(
         )
         assert adjusted["subtotal_cents"] == 50000
     adjusted = billing_invoices.add_adjustment(
-        conn, invoice["number"], amount_cents=-5000, description="Qty correction"
+        conn,
+        invoice["number"],
+        amount_cents=-5000,
+        description="Qty correction",
+        choice="correction",
     )
     assert adjusted["subtotal_cents"] == 50000
     assert adjusted["tax_cents"] == 5000
@@ -207,6 +244,85 @@ def test_adjustment_refloors_when_other_lines_go_negative(
     assert adjusted["tax_cents"] == 5700
     assert adjusted["total_cents"] == 62700
     assert "minimum" not in [line["kind"] for line in adjusted["lines"]]
+
+
+def test_discount_comes_off_the_minimum_floor_correction_does_not(
+    conn: sqlite3.Connection,
+) -> None:
+    # Hand numbers: one unit received at 100.00 under a 500.00
+    # minimum and 10% tax, so the draft subtotal is the 500.00 floor
+    # (100.00 + 400.00 top-up), tax 50.00, total 550.00. A 60.00
+    # discount comes off the floored total: net 440.00, tax 44.00,
+    # total 484.00. A 60.00 service correction instead leaves the
+    # floor in place: subtotal 500.00, total 550.00, and the result
+    # says so and names the discount choice.
+    customer_id = seed_customer(conn)
+    lot_id = seed_lot(conn, customer_id)
+    seed_movement(conn, lot_id, "receive", 1, "2026-01-01")
+    make_card(
+        conn,
+        storage_cents_per_unit_day=0,
+        receiving_cents_per_unit=10000,
+        picking_cents_per_unit=0,
+        shipping_cents_per_order=0,
+        min_charge_cents=50000,
+        tax_rate_bps=1000,
+    )
+    invoice = billing_invoices.generate_invoice(
+        conn, customer_code="ACME", period_start="2026-01-01", period_end="2026-01-10"
+    )
+    assert invoice["subtotal_cents"] == 50000
+    assert invoice["tax_cents"] == 5000
+    assert invoice["total_cents"] == 55000
+    # No silent choice on a floored draft.
+    with pytest.raises(ValidationError, match=r"--choice correction.*--choice discount"):
+        billing_invoices.add_adjustment(
+            conn, invoice["number"], amount_cents=-6000, description="Sixty off"
+        )
+    discounted = billing_invoices.add_adjustment(
+        conn,
+        invoice["number"],
+        amount_cents=-6000,
+        description="Loyalty discount",
+        choice="discount",
+    )
+    assert discounted["subtotal_cents"] == 44000
+    assert discounted["tax_cents"] == 4400
+    assert discounted["total_cents"] == 48400
+    # A later correction does not let the top-up swallow the discount.
+    corrected_after = billing_invoices.add_adjustment(
+        conn,
+        invoice["number"],
+        amount_cents=-1000,
+        description="Qty correction",
+        choice="correction",
+    )
+    assert corrected_after["subtotal_cents"] == 44000
+    assert corrected_after["total_cents"] == 48400
+
+    second = billing_invoices.generate_invoice(
+        conn,
+        customer_code="ACME",
+        period_start="2026-01-01",
+        period_end="2026-01-10",
+        force=True,
+    )
+    assert second["subtotal_cents"] == 50000
+    assert second["total_cents"] == 55000
+    corrected = billing_invoices.add_adjustment(
+        conn,
+        second["number"],
+        amount_cents=-6000,
+        description="Qty correction",
+        choice="correction",
+    )
+    assert corrected["subtotal_cents"] == 50000
+    assert corrected["tax_cents"] == 5000
+    assert corrected["total_cents"] == 55000
+    assert "minimum charge floor" in corrected["adjustment_note"]
+    assert "stays" in corrected["adjustment_note"]
+    assert "550" in corrected["adjustment_note"]
+    assert "--choice discount" in corrected["adjustment_note"]
 
 
 def test_issue_sets_due_date_from_terms(conn: sqlite3.Connection) -> None:
@@ -237,13 +353,168 @@ def test_void_rules(conn: sqlite3.Connection) -> None:
     invoice = january_invoice(conn)
     billing_invoices.issue_invoice(conn, invoice["number"], issued_at="2026-02-01")
     billing_invoices.record_payment(conn, invoice["number"], amount_cents=1000)
-    with pytest.raises(StateError, match="refund them before voiding"):
+    with pytest.raises(
+        StateError, match=f"refund them before voiding, or {settlement_guidance('<signed-amount>')}"
+    ):
         billing_invoices.void_invoice(conn, invoice["number"])
+    part_paid = billing_invoices.get_invoice(conn, invoice["number"])
+    assert part_paid["status"] == "issued"
+    assert part_paid["paid_cents"] == 1000
+    assert part_paid["total_cents"] == invoice["total_cents"]
     billing_invoices.record_payment(
         conn, invoice["number"], amount_cents=invoice["total_cents"] - 1000
     )
-    with pytest.raises(StateError, match="is paid"):
+    with pytest.raises(
+        StateError, match=f"is paid and cannot be voided; {settlement_guidance('<signed-amount>')}"
+    ):
         billing_invoices.void_invoice(conn, invoice["number"])
+    paid = billing_invoices.get_invoice(conn, invoice["number"])
+    assert paid["status"] == "paid"
+    assert paid["paid_cents"] == invoice["total_cents"]
+    assert paid["total_cents"] == invoice["total_cents"]
+    # A 1.00 increase on the paid 322.30 invoice is refused the
+    # same way, and the paid figures do not move.
+    with pytest.raises(
+        StateError,
+        match=f"invoice {invoice['number']} is paid; only draft invoices "
+        f"can be adjusted; {settlement_guidance('+1.00')}",
+    ):
+        billing_invoices.add_adjustment(
+            conn, invoice["number"], amount_cents=100, description="Late fee"
+        )
+    still_paid = billing_invoices.get_invoice(conn, invoice["number"])
+    assert still_paid["status"] == "paid"
+    assert still_paid["total_cents"] == 32230
+    assert still_paid["paid_cents"] == 32230
+
+
+def test_paid_corrections_land_as_settlement_lines_on_next_invoice(
+    conn: sqlite3.Connection,
+) -> None:
+    # Hand figures: 100 units received at 0.55 in January and again
+    # in February, no other charges and no tax, so each month's
+    # invoice is 55.00 before corrections. January is issued and
+    # paid in January; a -5.50 correction down and a +2.75
+    # correction up both belong on February's invoice, making it
+    # 55.00 - 5.50 + 2.75 = 52.25, while January stays 55.00 paid.
+    customer_id = seed_customer(conn)
+    lot_id = seed_lot(conn, customer_id)
+    seed_movement(conn, lot_id, "receive", 100, "2026-01-01")
+    make_card(
+        conn,
+        storage_cents_per_unit_day=0,
+        receiving_cents_per_unit=55,
+        picking_cents_per_unit=0,
+        shipping_cents_per_order=0,
+        min_charge_cents=0,
+        tax_rate_bps=0,
+    )
+    january = billing_invoices.generate_invoice(
+        conn, customer_code="ACME", period_start="2026-01-01", period_end="2026-01-31"
+    )
+    assert january["total_cents"] == 5500
+    billing_invoices.issue_invoice(conn, january["number"], issued_at="2026-01-31")
+    billing_invoices.record_payment(
+        conn, january["number"], amount_cents=5500, received_at="2026-01-31"
+    )
+    # Every refusal names the dated settlement line with the full
+    # command, the signed amount filled in where it is known, and
+    # none of them says to void the paid invoice first.
+    with pytest.raises(
+        StateError,
+        match=f"is paid; only draft invoices can be adjusted; {settlement_guidance('-5.50')}",
+    ):
+        billing_invoices.add_adjustment(
+            conn, january["number"], amount_cents=-550, description="Correction down"
+        )
+    with pytest.raises(
+        StateError,
+        match=f"is paid; only draft invoices can be adjusted; {settlement_guidance('+2.75')}",
+    ):
+        billing_invoices.add_adjustment(
+            conn, january["number"], amount_cents=275, description="Correction up"
+        )
+    with pytest.raises(StateError, match=settlement_guidance("<signed-amount>")) as void_refusal:
+        billing_invoices.void_invoice(conn, january["number"])
+    assert "void it first" not in str(void_refusal.value)
+    with pytest.raises(
+        ConflictError, match=settlement_guidance("<signed-amount>")
+    ) as regenerate_refusal:
+        billing_invoices.generate_invoice(
+            conn, customer_code="ACME", period_start="2026-01-01", period_end="2026-01-31"
+        )
+    assert "void it first" not in str(regenerate_refusal.value)
+    # The named path works as written, with no credit note or
+    # refund alongside it counting the -5.50 a second time.
+    seed_movement(conn, lot_id, "receive", 100, "2026-02-01")
+    february = billing_invoices.generate_invoice(
+        conn, customer_code="ACME", period_start="2026-02-01", period_end="2026-02-28"
+    )
+    assert february["total_cents"] == 5500
+    billing_invoices.add_adjustment(
+        conn,
+        february["number"],
+        amount_cents=-550,
+        description="Settlement 2026-02-01 for INV-2026-0001",
+    )
+    settled = billing_invoices.add_adjustment(
+        conn,
+        february["number"],
+        amount_cents=275,
+        description="Settlement 2026-02-01 for INV-2026-0001",
+    )
+    assert settled["total_cents"] == 5225
+    assert [line["amount_cents"] for line in settled["lines"] if line["kind"] == "adjustment"] == [
+        -550,
+        275,
+    ]
+    billing_invoices.issue_invoice(conn, february["number"], issued_at="2026-02-28")
+    old = billing_invoices.get_invoice(conn, january["number"])
+    assert old["status"] == "paid"
+    assert old["total_cents"] == 5500
+    assert old["paid_cents"] == 5500
+    revenue = billing_reports.revenue_summary(conn, from_month="2026-01", to_month="2026-02")
+    by_month: dict[str, int] = {}
+    for row in revenue["rows"]:
+        by_month[row["month"]] = by_month.get(row["month"], 0) + row["amount_cents"]
+    assert by_month == {"2026-01": 5500, "2026-02": 5225}
+
+
+def test_void_in_closed_month_needs_confirmation(conn: sqlite3.Connection) -> None:
+    # Hand figures: the January invoice is 293.00 + 29.30 tax =
+    # 322.30, issued 1 Feb. The desk day is 31 Dec 2026, so a void
+    # dated 15 Nov 2026 lands in closed November 2026.
+    invoice = january_invoice(conn)
+    assert invoice["total_cents"] == 32230
+    billing_invoices.issue_invoice(conn, invoice["number"], issued_at="2026-02-01")
+    with pytest.raises(
+        ValidationError,
+        match=r"record the void in November 2026 \(2026-11\).*nothing was recorded.*--yes",
+    ):
+        billing_invoices.void_invoice(conn, invoice["number"], voided_at="2026-11-15")
+    unchanged = billing_invoices.get_invoice(conn, invoice["number"])
+    assert unchanged["status"] == "issued"
+    assert unchanged["total_cents"] == 32230
+    assert unchanged["paid_cents"] == 0
+    assert not unchanged["voided_at"]
+    void_audits = conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'invoice.void' AND entity_id = ?",
+        (invoice["number"],),
+    ).fetchone()[0]
+    assert void_audits == 0
+
+    voided = billing_invoices.void_invoice(
+        conn, invoice["number"], voided_at="2026-11-15", confirm=True
+    )
+    assert voided["status"] == "void"
+    assert voided["voided_at"] == "2026-11-15T00:00:00Z"
+    # February keeps +293.00/+29.30; November takes the reversal.
+    february = billing_reports.revenue_summary(conn, from_month="2026-02", to_month="2026-02")
+    assert february["total_cents"] == 29300
+    assert february["tax_cents"] == 2930
+    november = billing_reports.revenue_summary(conn, from_month="2026-11", to_month="2026-11")
+    assert november["total_cents"] == -29300
+    assert november["tax_cents"] == -2930
 
 
 def test_void_draft_then_regenerate_same_period(conn: sqlite3.Connection) -> None:

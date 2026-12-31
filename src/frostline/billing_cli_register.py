@@ -106,11 +106,23 @@ def _register_invoice(subparsers: argparse._SubParsersAction) -> None:  # type: 
     void = _leaf(invoice_sub, "void", "void an unpaid invoice", _invoice_void)
     void.add_argument("number", help="invoice number")
     void.add_argument("--at", help="void timestamp or date (default now)")
+    void.add_argument(
+        "--yes",
+        action="store_true",
+        help="confirm recording the void in the closed month named by --at",
+    )
 
     adjust = _leaf(invoice_sub, "adjust", "add an adjustment line to a draft", _invoice_adjust)
     adjust.add_argument("number", help="invoice number")
     adjust.add_argument("amount", help="adjustment amount, negative to credit, e.g. -12.50")
     adjust.add_argument("--description", required=True, help="why this adjustment exists")
+    adjust.add_argument(
+        "--choice",
+        choices=["correction", "discount"],
+        help="on a draft at its minimum charge floor, a negative amount must say "
+        "whether it corrects a service charge (floor still applies) or is a "
+        "discount off the floored total",
+    )
 
     overdue = _leaf(invoice_sub, "overdue", "list invoices past due", _invoice_overdue)
     overdue.add_argument("--as-of", help="date to judge against, YYYY-MM-DD")

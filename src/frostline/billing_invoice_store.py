@@ -11,6 +11,7 @@ they price and which settings/audit detail they record.
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from typing import Any
 
@@ -26,6 +27,67 @@ from frostline import tax_billing as tax
 from frostline.errors import ConflictError, ValidationError
 from frostline.numbering import next_sequence_number
 from frostline.timeutil import now_ts, parse_date
+
+
+def settlement_guidance(
+    *,
+    customer_code: str,
+    source_number: str,
+    period_end: str,
+    amount_cents: int | None = None,
+) -> str:
+    """The one correction path every paid-invoice refusal names.
+
+    A paid invoice and its month keep their figures, so a correction
+    in either direction lands as a dated settlement line on the
+    following month's invoice: generate that month's draft, add the
+    signed line to it, and issue it dated in that month. The amount
+    is filled in when the refusal knows it (an adjust attempt) and
+    left as a signed placeholder when it does not (void, re-billing
+    an invoiced period). A credit note or refund for the same
+    correction would count it twice, so the guidance says not to.
+    """
+    year, month = int(period_end[:4]), int(period_end[5:7])
+    next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
+    start = f"{next_year:04d}-{next_month:02d}-01"
+    end = f"{next_year:04d}-{next_month:02d}-{calendar.monthrange(next_year, next_month)[1]:02d}"
+    if amount_cents is None:
+        amount = "<signed-amount>"
+        signed_note = " (signed: negative to credit, e.g. -5.50; positive to charge, e.g. +2.75)"
+    else:
+        sign = "-" if amount_cents < 0 else "+"
+        amount = f"{sign}{abs(amount_cents) // 100}.{abs(amount_cents) % 100:02d}"
+        signed_note = ""
+    return (
+        "record the correction as a dated settlement line on the next invoice instead: "
+        f"`frostline invoice generate {customer_code} --start {start} --end {end}` "
+        "(skip if that draft already exists), then "
+        f"`frostline invoice adjust <next-invoice-number> {amount} "
+        f'--description "Settlement {start} for {source_number}"`{signed_note}, then '
+        f"`frostline invoice issue <next-invoice-number> --at {end}` "
+        f"so the settlement line is dated in {start[:7]}; "
+        "do not also issue a credit note or refund for the same correction"
+    )
+
+
+def settlement_guidance_for_invoice(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    *,
+    amount_cents: int | None = None,
+) -> str:
+    """``settlement_guidance`` with the customer and month read off
+    an invoice row (period end, else issue date, else creation)."""
+    customer = conn.execute(
+        "SELECT code FROM customers WHERE id = ?", (row["customer_id"],)
+    ).fetchone()
+    anchor = str(row["period_end"] or row["issued_at"] or row["created_at"])[:10]
+    return settlement_guidance(
+        customer_code=str(customer["code"]) if customer is not None else "<customer-code>",
+        source_number=str(row["number"]),
+        period_end=anchor,
+        amount_cents=amount_cents,
+    )
 
 
 def next_number(conn: sqlite3.Connection, year: int) -> str:
@@ -44,32 +106,46 @@ def require_billable_no_overlap(
 ) -> None:
     """Shared generation guards for plain and prorated invoices.
 
-    Refuses an empty period with nothing billable (almost always a
-    wrong date or wrong customer) and refuses to overlap a non-void
-    invoice for the same customer; ``force`` overrides both, for
-    deliberate re-billing after a voided or corrected run.
+    Refuses to overlap a non-void invoice for the same customer and
+    refuses an empty period with nothing billable (almost always a
+    wrong date or wrong customer); ``force`` overrides both, for
+    deliberate re-billing after a voided or corrected run. The
+    overlap refusal is checked first, so re-generating an
+    already-invoiced period always names the settlement line on the
+    next invoice. A draft can still be voided and the period billed
+    again, so its refusal names that on-screen way out first; an
+    issued or paid invoice is never told to void first.
     """
-    if not preview["lines"] and not force:
-        raise ValidationError(
-            f"nothing billable for customer {customer['code']} between "
-            f"{preview['period_start']} and {preview['period_end']}; "
-            "check the customer and period dates before creating a zero invoice"
-        )
     if not force:
         overlap = conn.execute(
-            "SELECT number, period_start, period_end FROM invoices "
+            "SELECT number, period_start, period_end, status FROM invoices "
             "WHERE customer_id = ? AND status != 'void' "
             "AND period_start != '' AND period_start <= ? AND period_end >= ? "
             "ORDER BY id LIMIT 1",
             (int(customer["id"]), preview["period_end"], preview["period_start"]),
         ).fetchone()
         if overlap is not None:
+            guidance = settlement_guidance(
+                customer_code=str(customer["code"]),
+                source_number=str(overlap["number"]),
+                period_end=str(overlap["period_end"]),
+            )
+            if overlap["status"] == "draft":
+                guidance = (
+                    "open that invoice and void it first, then bill this "
+                    f"period again; or {guidance}"
+                )
             raise ConflictError(
                 f"invoice {overlap['number']} already covers "
                 f"{overlap['period_start']} to {overlap['period_end']} for customer "
-                f"{customer['code']}; open that invoice and void it first, "
-                "then bill this period again"
+                f"{customer['code']}; {guidance}"
             )
+    if not preview["lines"] and not force:
+        raise ValidationError(
+            f"nothing billable for customer {customer['code']} between "
+            f"{preview['period_start']} and {preview['period_end']}; "
+            "check the customer and period dates before creating a zero invoice"
+        )
 
 
 def persist_draft_invoice(

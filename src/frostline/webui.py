@@ -14,13 +14,17 @@ like the CLI on the same machine.
 
 The form actions live in :mod:`frostline.webui_actions` and are
 re-exported here; this module holds the HTTP handler and server.
+The paths the screen serves are listed in the handler's route
+tables, one method per page or action; the GET page methods live
+in :mod:`frostline.webui_route_pages`.
 """
 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, ClassVar
 from urllib.parse import parse_qs, urlparse
 
 from frostline import (
@@ -35,9 +39,7 @@ from frostline import (
     webui_payments,
     webui_security,
     webui_setup,
-    webui_temp_proof,
 )
-from frostline.billing_invoices import get_invoice, list_invoices
 from frostline.errors import FrostlineError, ValidationError
 from frostline.orders_reports import list_orders
 from frostline.validation import parse_temp_milli
@@ -57,6 +59,8 @@ from frostline.webui_actions import (
     _receive,
     _rows,
 )
+from frostline.webui_route_pages import GetPages
+from frostline.webui_route_pages import RouteResult as _RouteResult
 
 __all__ = [
     "MAX_BODY_BYTES",
@@ -81,7 +85,13 @@ __all__ = [
 MAX_BODY_BYTES = 8 * 1024 * 1024
 
 
-class _Handler(BaseHTTPRequestHandler):
+# Every entry in the route tables below has one of these shapes, so
+# do_GET and do_POST only look the path up and render the result.
+_GetRoute = Callable[["_Handler", sqlite3.Connection, dict[str, str]], _RouteResult]
+_PostRoute = Callable[["_Handler", sqlite3.Connection, str, dict[str, str], str], _RouteResult]
+
+
+class _Handler(GetPages, BaseHTTPRequestHandler):
     """One request = one fresh database connection, like one CLI run."""
 
     server_version = "FrostlineWeb/1"
@@ -126,64 +136,63 @@ class _Handler(BaseHTTPRequestHandler):
             ) from exc
         return {key: values[0] if values else "" for key, values in parsed.items()}
 
-    def _extra_page(
-        self, conn: sqlite3.Connection, path: str, query: dict[str, str]
-    ) -> tuple[str, str] | None:
-        """Setup, billing, orders import, and temperature proof pages."""
-        if path == "/setup":
-            return "Set up your cold store", webui_setup.setup_page(conn)
-        if path == "/billing":
-            return "Billing", webui_billing.billing_page(conn)
-        if path == "/orders/import":
-            return "Import orders", webui_orders_import.orders_import_page()
-        if path == "/temperature-proof":
-            return "Temperature proof", webui_temp_proof.temp_proof_page(conn, query)
-        if path == "/payments":
-            return "Payments", webui_payments.payments_page(conn)
-        return None
+    # -- POST actions, one method per entry in _POST_ROUTES below. --
 
-    def _extra_action(
-        self, conn: sqlite3.Connection, path: str, form: dict[str, str], actor: str
-    ) -> tuple[str, str] | None:
-        """Setup, billing, and orders-import form posts."""
-        if path == "/setup":
-            body = webui_setup.handle_setup_post(conn, form, actor=actor)
-            return "Set up your cold store", body
-        if path in ("/billing/rate-card", "/billing/preview"):
-            return self._billing_action(conn, path, form, actor)
-        if path in ("/billing/generate", "/billing/issue", "/billing/void"):
-            if path.endswith("/generate"):
-                invoice = webui_billing.handle_generate(conn, form, actor)
-            elif path.endswith("/void"):
-                invoice = webui_billing.handle_void(conn, form, actor)
-            else:
-                invoice = webui_billing.handle_issue(conn, form, actor)
-            return f"Invoice {invoice['number']}", webui_pages.invoice_page(invoice=invoice)
-        if path == "/orders/import":
-            body = webui_orders_import.handle_orders_import(conn, form, actor)
-            return "Import orders", body
-        return self._money_action(conn, path, form, actor)
+    def _setup_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
+        body = webui_setup.handle_setup_post(conn, form, actor=actor)
+        return _RouteResult("Set up your cold store", body)
+
+    def _invoice_result(self, invoice: Record) -> _RouteResult:
+        body = webui_pages.invoice_page(invoice=invoice)
+        return _RouteResult(f"Invoice {invoice['number']}", body)
+
+    def _billing_generate_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
+        return self._invoice_result(webui_billing.handle_generate(conn, form, actor))
+
+    def _billing_issue_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
+        return self._invoice_result(webui_billing.handle_issue(conn, form, actor))
+
+    def _billing_void_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
+        return self._invoice_result(webui_billing.handle_void(conn, form, actor))
+
+    def _orders_import_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
+        body = webui_orders_import.handle_orders_import(conn, form, actor)
+        return _RouteResult("Import orders", body)
 
     def _billing_action(
         self, conn: sqlite3.Connection, path: str, form: dict[str, str], actor: str
-    ) -> tuple[str, str]:
+    ) -> _RouteResult:
         """Price-list and preview posts; a refusal keeps the typed form."""
         try:
             if path == "/billing/rate-card":
-                return "Billing", webui_billing.handle_rate_card(conn, form, actor)
-            return "Billing", webui_billing.handle_preview(conn, form)
+                return _RouteResult("Billing", webui_billing.handle_rate_card(conn, form, actor))
+            return _RouteResult("Billing", webui_billing.handle_preview(conn, form))
         except FrostlineError as exc:
             error = f"{exc} Nothing was saved; correct the form and try again."
             if path.endswith("rate-card"):
-                return "Billing", webui_billing.billing_page(conn, error=error, card_form=form)
-            return "Billing", webui_billing.billing_page(conn, error=error, form=form)
+                body = webui_billing.billing_page(conn, error=error, card_form=form)
+                return _RouteResult("Billing", body)
+            body = webui_billing.billing_page(conn, error=error, form=form)
+            return _RouteResult("Billing", body)
 
-    def _receive_action(self, conn: sqlite3.Connection, form: dict[str, str], actor: str) -> str:
+    def _receive_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
         """Typed-delivery post; a refusal keeps the typed form."""
         try:
             message = _receive(conn, form, actor)
         except FrostlineError as exc:
-            return webui_pages.receive_form(
+            body = webui_pages.receive_form(
                 message=(
                     f"{exc} Nothing was received; correct the delivery "
                     "below and press Receive this delivery again."
@@ -191,11 +200,12 @@ class _Handler(BaseHTTPRequestHandler):
                 error=True,
                 form=form,
             )
-        return webui_pages.receive_form(message=message)
+            return _RouteResult("Receive goods", body)
+        return _RouteResult("Receive goods", webui_pages.receive_form(message=message))
 
     def _order_create_action(
-        self, conn: sqlite3.Connection, form: dict[str, str], actor: str
-    ) -> tuple[str, str]:
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
         """Typed-order post; a refusal keeps the typed form."""
         try:
             order = orders.create_order(
@@ -207,7 +217,7 @@ class _Handler(BaseHTTPRequestHandler):
                 actor=actor,
             )
         except FrostlineError as exc:
-            return "Orders", webui_pages.orders_page(
+            body = webui_pages.orders_page(
                 orders=list_orders(conn, limit=50),
                 message=(
                     f"{exc} Nothing was created; correct the order "
@@ -216,14 +226,16 @@ class _Handler(BaseHTTPRequestHandler):
                 error=True,
                 form=form,
             )
-        return f"Order {order['reference']}", _order_body(
+            return _RouteResult("Orders", body)
+        body = _order_body(
             order,
             "Draft order created. Confirm it to reserve earliest-expiry stock.",
         )
+        return _RouteResult(f"Order {order['reference']}", body)
 
     def _alert_action(
         self, conn: sqlite3.Connection, path: str, form: dict[str, str], actor: str
-    ) -> tuple[str, int]:
+    ) -> _RouteResult:
         """Alert acknowledge/resolve post; a refusal keeps the note."""
         try:
             message = _excursion_action(conn, path, form, actor)
@@ -234,22 +246,106 @@ class _Handler(BaseHTTPRequestHandler):
                 error=True,
                 excursion_form=form,
             )
-            return body, 400
-        return _dashboard_body(conn, message), 200
+            return _RouteResult("Today in the cold store", body, status=400)
+        return _RouteResult("Today in the cold store", _dashboard_body(conn, message))
 
-    def _money_action(
-        self, conn: sqlite3.Connection, path: str, form: dict[str, str], actor: str
-    ) -> tuple[str, str] | None:
-        """Cancel-order, payment, and backup form posts."""
-        if path == "/order/cancel":
-            return "Cancel order", webui_orders_cancel.handle_cancel(conn, form, actor)
-        if path == "/payments/record":
-            return "Payments", webui_payments.handle_payment(conn, form, actor)
-        if path == "/backup/create":
-            return "Payments", webui_payments.handle_backup(conn, form, actor)
-        if path == "/backup/trial-restore":
-            return "Payments", webui_payments.handle_trial_restore(conn, form, actor)
-        return None
+    def _order_step_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
+        message = _order_action(conn, form, actor)
+        order = orders.get_order(conn, form.get("reference", ""))
+        return _RouteResult(f"Order {order['reference']}", _order_body(order, message))
+
+    def _reading_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
+        """Temperature-reading post; a refusal keeps the typed form."""
+        try:
+            result = chambers_monitoring.record_reading(
+                conn,
+                sensor_code=form.get("sensor_code", ""),
+                temp_milli=parse_temp_milli(form.get("temp_c", ""), field="temperature"),
+                recorded_at=form.get("recorded_at") or None,
+                actor=actor,
+            )
+        except FrostlineError as exc:
+            body = _dashboard_body(
+                conn,
+                f"{exc} Nothing was recorded; correct the reading "
+                "below and press Record reading again.",
+                error=True,
+                reading_form=form,
+            )
+            return _RouteResult("Today in the cold store", body)
+        body = _dashboard_body(conn, _reading_message(result))
+        return _RouteResult("Today in the cold store", body)
+
+    def _import_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
+        summary = _import(conn, form, actor)
+        body = webui_pages.import_page(entities=transfer.IMPORT_ENTITIES, summary=summary)
+        return _RouteResult("Import a file", body)
+
+    def _cancel_order_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
+        body = webui_orders_cancel.handle_cancel(conn, form, actor)
+        return _RouteResult("Cancel order", body)
+
+    def _payment_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
+        return _RouteResult("Payments", webui_payments.handle_payment(conn, form, actor))
+
+    def _backup_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
+        return _RouteResult("Payments", webui_payments.handle_backup(conn, form, actor))
+
+    def _trial_restore_action(
+        self, conn: sqlite3.Connection, _path: str, form: dict[str, str], actor: str
+    ) -> _RouteResult:
+        body = webui_payments.handle_trial_restore(conn, form, actor)
+        return _RouteResult("Payments", body)
+
+    # The route tables: a path not listed here is the 404 below, and
+    # adding a page or action means adding one method and one line.
+    _GET_ROUTES: ClassVar[dict[str, _GetRoute]] = {
+        "/": GetPages._dashboard_page,
+        "/receive": GetPages._receive_page,
+        "/orders": GetPages._orders_page,
+        "/order": GetPages._order_page,
+        "/import": GetPages._import_page,
+        "/invoices": GetPages._invoices_page,
+        "/invoice": GetPages._invoice_page,
+        "/setup": GetPages._setup_page,
+        "/billing": GetPages._billing_page,
+        "/orders/import": GetPages._orders_import_page,
+        "/temperature-proof": GetPages._temperature_proof_page,
+        "/payments": GetPages._payments_page,
+    }
+
+    _POST_ROUTES: ClassVar[dict[str, _PostRoute]] = {
+        "/receive": _receive_action,
+        "/orders": _order_create_action,
+        "/order/action": _order_step_action,
+        "/reading": _reading_action,
+        "/excursion/ack": _alert_action,
+        "/excursion/resolve": _alert_action,
+        "/import": _import_action,
+        "/setup": _setup_action,
+        "/billing/rate-card": _billing_action,
+        "/billing/preview": _billing_action,
+        "/billing/generate": _billing_generate_action,
+        "/billing/issue": _billing_issue_action,
+        "/billing/void": _billing_void_action,
+        "/orders/import": _orders_import_action,
+        "/order/cancel": _cancel_order_action,
+        "/payments/record": _payment_action,
+        "/backup/create": _backup_action,
+        "/backup/trial-restore": _trial_restore_action,
+    }
 
     def do_GET(self) -> None:
         webui_pages.set_form_token(self._form_token)
@@ -258,42 +354,19 @@ class _Handler(BaseHTTPRequestHandler):
         db_path, actor = self._config
         conn = db.connect(db_path)
         try:
-            if parsed.path == "/":
-                body = _dashboard_body(conn)
-                self._send(webui_pages.page("Today in the cold store", body, actor=actor))
-            elif parsed.path == "/receive":
-                self._send(
-                    webui_pages.page("Receive goods", webui_pages.receive_form(), actor=actor)
-                )
-            elif parsed.path == "/orders":
-                body = webui_pages.orders_page(orders=list_orders(conn, limit=50))
-                self._send(webui_pages.page("Orders", body, actor=actor))
-            elif parsed.path == "/order":
-                order = orders.get_order(conn, query.get("ref", ""))
-                body = _order_body(order)
-                self._send(webui_pages.page(f"Order {order['reference']}", body, actor=actor))
-            elif parsed.path == "/import":
-                body = webui_pages.import_page(entities=transfer.IMPORT_ENTITIES)
-                self._send(webui_pages.page("Import a file", body, actor=actor))
-            elif parsed.path == "/invoices":
-                body = webui_pages.invoices_page(invoices=list_invoices(conn, limit=50))
-                self._send(webui_pages.page("Invoices", body, actor=actor))
-            elif parsed.path == "/invoice":
-                invoice = get_invoice(conn, query.get("number", ""))
-                body = webui_pages.invoice_page(invoice=invoice)
-                self._send(webui_pages.page(f"Invoice {invoice['number']}", body, actor=actor))
-            elif (extra := self._extra_page(conn, parsed.path, query)) is not None:
-                title, body = extra
-                self._send(webui_pages.page(title, body, actor=actor))
-            else:
-                self._send(
-                    webui_pages.page(
-                        "Not found",
-                        webui_pages.banner("That page does not exist.", error=True),
-                        actor=actor,
-                    ),
+            route = self._GET_ROUTES.get(parsed.path)
+            if route is None:
+                result = _RouteResult(
+                    "Not found",
+                    webui_pages.banner("That page does not exist.", error=True),
                     status=404,
                 )
+            else:
+                result = route(self, conn, query)
+            self._send(
+                webui_pages.page(result.title, result.body, actor=actor),
+                status=result.status,
+            )
         except FrostlineError as exc:
             self._send(
                 webui_pages.page("Problem", webui_pages.banner(str(exc), error=True), actor=actor),
@@ -318,62 +391,22 @@ class _Handler(BaseHTTPRequestHandler):
         db_path, actor = self._config
         conn = db.connect(db_path)
         try:
+            # The same-site guard runs before the route lookup, so a
+            # refused post changes nothing, known path or not.
             form = self._validated_form()
-            if parsed.path == "/receive":
-                body = self._receive_action(conn, form, actor)
-                self._send(webui_pages.page("Receive goods", body, actor=actor))
-            elif parsed.path == "/orders":
-                title, body = self._order_create_action(conn, form, actor)
-                self._send(webui_pages.page(title, body, actor=actor))
-            elif parsed.path == "/order/action":
-                message = _order_action(conn, form, actor)
-                order = orders.get_order(conn, form.get("reference", ""))
-                body = _order_body(order, message)
-                self._send(webui_pages.page(f"Order {order['reference']}", body, actor=actor))
-            elif parsed.path == "/reading":
-                try:
-                    result = chambers_monitoring.record_reading(
-                        conn,
-                        sensor_code=form.get("sensor_code", ""),
-                        temp_milli=parse_temp_milli(form.get("temp_c", ""), field="temperature"),
-                        recorded_at=form.get("recorded_at") or None,
-                        actor=actor,
-                    )
-                except FrostlineError as exc:
-                    body = _dashboard_body(
-                        conn,
-                        f"{exc} Nothing was recorded; correct the reading "
-                        "below and press Record reading again.",
-                        error=True,
-                        reading_form=form,
-                    )
-                    self._send(webui_pages.page("Today in the cold store", body, actor=actor))
-                else:
-                    message = _reading_message(result)
-                    body = _dashboard_body(conn, message)
-                    self._send(webui_pages.page("Today in the cold store", body, actor=actor))
-            elif parsed.path in ("/excursion/ack", "/excursion/resolve"):
-                body, status = self._alert_action(conn, parsed.path, form, actor)
-                self._send(
-                    webui_pages.page("Today in the cold store", body, actor=actor),
-                    status=status,
-                )
-            elif parsed.path == "/import":
-                summary = _import(conn, form, actor)
-                body = webui_pages.import_page(entities=transfer.IMPORT_ENTITIES, summary=summary)
-                self._send(webui_pages.page("Import a file", body, actor=actor))
-            elif (extra := self._extra_action(conn, parsed.path, form, actor)) is not None:
-                title, body = extra
-                self._send(webui_pages.page(title, body, actor=actor))
-            else:
-                self._send(
-                    webui_pages.page(
-                        "Not found",
-                        webui_pages.banner("That action does not exist.", error=True),
-                        actor=actor,
-                    ),
+            route = self._POST_ROUTES.get(parsed.path)
+            if route is None:
+                result = _RouteResult(
+                    "Not found",
+                    webui_pages.banner("That action does not exist.", error=True),
                     status=404,
                 )
+            else:
+                result = route(self, conn, parsed.path, form, actor)
+            self._send(
+                webui_pages.page(result.title, result.body, actor=actor),
+                status=result.status,
+            )
         except FrostlineError as exc:
             body = webui_pages.banner(
                 f"{exc} Nothing was silently changed; correct the form and try again.",

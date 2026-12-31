@@ -4,9 +4,10 @@ Stays are keyed by plate and check-in time; moves and checks are
 append-only ledgers consumed one-for-one when identical rows
 repeat. A departed stay is terminal and its ledger is closed to
 new rows unless the stay arrives in the same document. Validation
-mirrors the yard service, and coherence replays each touched
-stay's move chain spot to spot inside its window, with every
-temperature check on the spot occupied at that moment.
+mirrors the yard service; coherence, in
+``interchange_import_yard_coherence``, replays each touched stay's
+move chain spot to spot inside its window, with every temperature
+check on the spot occupied at that moment.
 """
 
 from __future__ import annotations
@@ -34,6 +35,14 @@ from frostline.interchange_import_common import (
     _text,
     _timestamp,
 )
+from frostline.interchange_import_yard_coherence import (
+    _stay_candidates,
+    validate_yard_coherence,
+)
+from frostline.interchange_import_yard_coherence import (
+    _validate_check_spots as _validate_check_spots,  # noqa: PLC0414 - explicit re-export
+)
+from frostline.interchange_import_yard_coherence import _validate_stay_chain as _validate_stay_chain  # noqa: PLC0414 - explicit re-export
 from frostline.sql_identifiers import sql_identifier
 from frostline.timeutil import require_not_future
 from frostline.validation import (
@@ -50,14 +59,14 @@ from frostline.yard_reports import STAY_STATUSES, is_reefer, spot_accepts
 if TYPE_CHECKING:
     from frostline.interchange_import import _Importer
 
+__all__ = [
+    "import_yard_moves",
+    "import_yard_stays",
+    "import_yard_temp_checks",
+    "validate_yard_coherence",
+]
+
 _MOVE_KINDS = ("check_in", "move", "check_out")
-
-
-def _stay_candidates(imp: _Importer, vehicle_id: int, checked_in_at: str) -> list[Any]:
-    return imp.conn.execute(
-        "SELECT * FROM yard_stays WHERE vehicle_id = ? AND checked_in_at = ? ORDER BY id",
-        (vehicle_id, checked_in_at),
-    ).fetchall()
 
 
 def _resolve_stay(imp: _Importer, row: dict[str, Any]) -> tuple[Any, str]:
@@ -393,59 +402,6 @@ def import_yard_temp_checks(imp: _Importer, rows: list[Any]) -> None:
     imp._each("yard_temp_checks", rows, handle)
 
 
-def validate_yard_coherence(imp: _Importer, stay_rows: list[Any], move_rows: list[Any]) -> None:
-    """Replay touched stays' move chains end to end.
-
-    Only stays the document names are judged; a stay with no moves
-    in the document keeps whatever ledger it already had, but a
-    document that carries moves must carry the whole chain.
-    """
-    if not move_rows:
-        return
-    named = {
-        (str(row.get("plate", "")).strip().upper(), str(row.get("stay_checked_in_at", "")))
-        for row in move_rows
-        if isinstance(row, dict)
-    }
-    for plate, checked_in_at in sorted(named):
-        vehicle = _existing_row(imp.conn, "yard_vehicles", "plate", plate)
-        if vehicle is None:
-            continue  # the move rows already reported it
-        for stay in _stay_candidates(imp, int(vehicle["id"]), checked_in_at):
-            _validate_stay_chain(imp, stay, plate)
-
-
-def _validate_stay_chain(imp: _Importer, stay: Any, plate: str) -> None:
-    label = f"yard stay {plate} checked in {stay['checked_in_at']}"
-    moves = imp.conn.execute(
-        "SELECT * FROM yard_moves WHERE stay_id = ? ORDER BY moved_at, id",
-        (int(stay["id"]),),
-    ).fetchall()
-    problems: list[str] = []
-    if not moves or str(moves[0]["kind"]) != "check_in":
-        problems.append("has no check-in move")
-    current: int | None = None
-    for move in moves:
-        if move["from_spot_id"] != current:
-            problems.append(f"move chain breaks at {move['moved_at']}")
-            break
-        current = move["to_spot_id"]
-    departed = str(stay["status"]) == "departed"
-    if departed and (not moves or str(moves[-1]["kind"]) != "check_out"):
-        problems.append("is departed but has no check-out move")
-    if not departed and moves and str(moves[-1]["kind"]) == "check_out":
-        problems.append("is parked but its ledger checks it out")
-    if not departed and current != int(stay["spot_id"]):
-        problems.append("move chain does not end on its spot")
-    if departed and len(moves) >= 2 and int(moves[-2]["to_spot_id"] or 0) != int(stay["spot_id"]):
-        problems.append("move chain does not end on its spot")
-    for problem in problems:
-        imp.errors.append({"entity": "yard_stays", "key": label, "error": f"{label} {problem}"})
-    if problems:
-        return
-    _validate_check_spots(imp, stay, plate, moves)
-
-
 def _guard_parked_stay(
     imp: _Importer,
     *,
@@ -475,27 +431,3 @@ def _guard_parked_stay(
         ).fetchone()
         if clash is not None:
             raise ConflictError(f"{what} already holds a parked stay")
-
-
-def _validate_check_spots(imp: _Importer, stay: Any, plate: str, moves: list[Any]) -> None:
-    """Each check must name the spot occupied at that moment."""
-    checks = imp.conn.execute(
-        "SELECT * FROM yard_temp_checks WHERE stay_id = ? ORDER BY checked_at, id",
-        (int(stay["id"]),),
-    ).fetchall()
-    for check in checks:
-        occupied: int | None = None
-        for move in moves:
-            if str(move["moved_at"]) <= str(check["checked_at"]):
-                occupied = move["to_spot_id"]
-        if occupied != int(check["spot_id"]):
-            imp.errors.append(
-                {
-                    "entity": "yard_temp_checks",
-                    "key": f"{plate}@{check['checked_at']}",
-                    "error": (
-                        f"temperature check {plate}@{check['checked_at']} "
-                        "names a spot the vehicle did not occupy then"
-                    ),
-                }
-            )

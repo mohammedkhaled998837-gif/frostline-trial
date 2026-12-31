@@ -9,13 +9,10 @@ lines to fit.
 The one deliberate exception is ``db_migrations.py``: the
 append-only migration registry, whose order is its whole content.
 
-Three files are currently over the limit and are recorded below at
-their exact sizes until they are split. They are debt, not further
-exceptions: a recorded file may not grow, its recorded size must
-ratchet down in the same change that shrinks it, and its entry
-must be removed once a split brings it under the limit. No new
-file may join the recorded list; the check fails on any other
-file over the limit.
+No file is currently over the limit: the recorded list below is
+empty, and no new file may join it. The check fails on any file
+over the limit, and on a recorded entry that is stale, grown, or
+no longer needed, so the list can only shrink back to empty.
 
 Usage: python scripts/check_file_sizes.py [REPO_ROOT]
 Exit code 0 when the tree obeys the limit, 1 when it does not.
@@ -35,13 +32,9 @@ EXEMPTIONS = {
     ),
 }
 
-# Files currently over the limit, at their exact recorded sizes.
-# Split them; do not add to this list and do not raise a size.
-KNOWN_OVER_LIMIT = {
-    "src/frostline/holidays.py": 520,
-    "src/frostline/interchange_import_yard_stays.py": 501,
-    "src/frostline/interchange_snapshot.py": 504,
-}
+# Files over the limit, at their exact recorded sizes. None are:
+# do not add to this list; split an oversized file instead.
+KNOWN_OVER_LIMIT: dict[str, int] = {}
 
 
 def line_count(path: Path) -> int:
@@ -101,11 +94,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {problem}")
         return 1
     known = ", ".join(f"{name} ({size})" for name, size in sorted(KNOWN_OVER_LIMIT.items()))
-    print(
-        f"file size gate ok: every source file is at most {LIMIT} lines, "
-        f"except db_migrations.py (the deliberate exception) and the "
-        f"recorded over-limit files awaiting a split: {known}"
-    )
+    if known:
+        print(
+            f"file size gate ok: every source file is at most {LIMIT} lines, "
+            f"except db_migrations.py (the deliberate exception) and the "
+            f"recorded over-limit files awaiting a split: {known}"
+        )
+    else:
+        print(
+            f"file size gate ok: every source file is at most {LIMIT} lines, "
+            "except db_migrations.py (the deliberate exception)"
+        )
     return 0
 
 

@@ -139,36 +139,53 @@ def recorded_tree(root: Path) -> None:
         write_lines(root, relative, size)
 
 
-def test_file_size_gate_accepts_limit_exception_and_recorded(tmp_path: Path) -> None:
+def test_file_size_gate_accepts_limit_exception_and_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        size_checker, "KNOWN_OVER_LIMIT", {"src/frostline/recorded.py": size_checker.LIMIT + 20}
+    )
     recorded_tree(tmp_path)
     write_lines(tmp_path, "src/frostline/at_limit.py", size_checker.LIMIT)
     assert size_checker.check(tmp_path) == []
     assert size_checker.main([str(tmp_path)]) == 0
 
 
-def test_file_size_gate_rejects_new_over_limit_and_growth(tmp_path: Path) -> None:
+def test_file_size_gate_rejects_new_over_limit_and_growth(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        size_checker, "KNOWN_OVER_LIMIT", {"src/frostline/recorded.py": size_checker.LIMIT + 20}
+    )
     recorded_tree(tmp_path)
     write_lines(tmp_path, "src/frostline/big.py", size_checker.LIMIT + 1)
-    grown = "src/frostline/holidays.py"
+    grown = "src/frostline/recorded.py"
     write_lines(tmp_path, grown, size_checker.KNOWN_OVER_LIMIT[grown] + 1)
     problems = size_checker.check(tmp_path)
     assert any("big.py" in problem and "over the" in problem for problem in problems)
-    assert any("holidays.py" in problem and "grown past" in problem for problem in problems)
+    assert any("recorded.py" in problem and "grown past" in problem for problem in problems)
     assert size_checker.main([str(tmp_path)]) == 1
 
 
-def test_file_size_gate_ratchets_down_and_drops_finished(tmp_path: Path) -> None:
+def test_file_size_gate_ratchets_down_and_drops_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        size_checker,
+        "KNOWN_OVER_LIMIT",
+        {
+            "src/frostline/recorded.py": size_checker.LIMIT + 20,
+            "src/frostline/finished.py": size_checker.LIMIT + 1,
+        },
+    )
     recorded_tree(tmp_path)
-    shrunk = "src/frostline/holidays.py"
+    shrunk = "src/frostline/recorded.py"
     write_lines(tmp_path, shrunk, size_checker.KNOWN_OVER_LIMIT[shrunk] - 1)
-    finished = "src/frostline/interchange_import_yard_stays.py"
+    finished = "src/frostline/finished.py"
     write_lines(tmp_path, finished, size_checker.LIMIT)
     problems = size_checker.check(tmp_path)
-    assert any("holidays.py" in problem and "lower the recorded" in problem for problem in problems)
-    assert any(
-        "interchange_import_yard_stays.py" in problem and "remove its" in problem
-        for problem in problems
-    )
+    assert any("recorded.py" in problem and "lower the recorded" in problem for problem in problems)
+    assert any("finished.py" in problem and "remove its" in problem for problem in problems)
 
 
 def test_repo_source_obeys_file_size_gate_and_docs_name_it() -> None:

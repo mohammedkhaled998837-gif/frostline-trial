@@ -72,7 +72,7 @@ def month_rows(summary: dict) -> list[tuple[str, str, int, int]]:
 def december_january(conn: sqlite3.Connection) -> None:
     customer_id = seed_customer(conn)
     seed_issued(conn, customer_id, "INV-2025-0001", "2025-12-01", 16000, 1600, 16)
-    billing_invoices.void_invoice(conn, "INV-2025-0001", voided_at="2026-01-06")
+    billing_invoices.void_invoice(conn, "INV-2025-0001", voided_at="2026-01-06", confirm=True)
     seed_issued(conn, customer_id, "INV-2026-0001", "2026-01-06", 16000, 1600, 16)
     seed_issued(conn, customer_id, "INV-2026-0002", "2026-01-20", 31000, 3100, 31)
 
@@ -206,7 +206,7 @@ def test_year_end_voids_do_not_rewrite_december(conn: sqlite3.Connection) -> Non
     assert december_before["total_cents"] == 15000
 
     billing_extras_apply.void_credit_note(conn, note["number"], voided_at="2026-01-05")
-    billing_invoices.void_invoice(conn, "INV-2025-0100", voided_at="2026-01-06")
+    billing_invoices.void_invoice(conn, "INV-2025-0100", voided_at="2026-01-06", confirm=True)
 
     december_after = billing_reports.revenue_summary(conn, from_month="2025-12", to_month="2025-12")
     assert month_rows(december_after) == month_rows(december_before)
